@@ -228,3 +228,12 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .tc-edit { margin-top: 12px; } .tc-edit summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-weight: 600; }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #rcTipBox { border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px 12px; margin: 6px 0; background: var(--bg); }
+
+.seg3 { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 6px 0 10px; }
+.seg3 button { min-height: 46px; border: 0; background: var(--card); color: var(--text); font: inherit; }
+.seg3 button.on { background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.pday { padding-bottom: 10px; }
+.pd-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.pd-total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; } .pd-total span { color: var(--text); font-weight: 600; } .pd-total b { font-size: 19px; }
+.pd-w { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; color: var(--muted); }
+.pd-w strong { color: var(--text); }

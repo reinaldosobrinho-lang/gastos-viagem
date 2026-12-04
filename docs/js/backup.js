@@ -4,18 +4,20 @@ import { CATEGORIES, PERSON_IDS, ACTIVITY_STATUS, CURRENCIES } from './constants
 import { isValidDate, localTimestamp } from './dates.js';
 import { sum } from './money.js';
 import { computeReceipt } from './receipt.js';
+import { normalizePlan } from './plan.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
 
 export const APP_ID = 'gastos-viagem';
 export const SCHEMA_VERSION = 3; // sobe junto com DB_VERSION quando o formato mudar
 
-export function buildBackup({ trip, people, entries, expenses, activities = [], receipts = [] }, now = new Date()) {
+export function buildBackup({ trip, people, entries, expenses, activities = [], receipts = [], plan = null }, now = new Date()) {
   return {
     app: APP_ID,
     schema: SCHEMA_VERSION,
     exportedAt: localTimestamp(now),
     trip: { name: trip.name, start: trip.start, end: trip.end, currency: trip.currency },
     people: people.map((p) => ({ id: p.id, name: p.name })),
+    plan: plan ? { reservePct: plan.reservePct, scenario: plan.scenario, includeToday: plan.includeToday, weights: { ...plan.weights } } : null,
     entries: entries.map((e) => ({
       id: e.id, date: e.date, cents: e.cents, description: e.description, createdAt: e.createdAt,
     })),
@@ -99,6 +101,13 @@ export function validateBackup(input) {
     return false;
   };
   const cleanTs = (v) => (isStr(v, 30) ? v : '');
+
+  // Planejamento diário (opcional: backups antigos não têm)
+  let plan = null;
+  if (raw.plan !== undefined && raw.plan !== null) {
+    plan = normalizePlan(raw.plan);
+    if (!plan) errors.push('Planejamento diário inválido.');
+  }
 
   // Entradas
   const entries = [];
@@ -286,7 +295,7 @@ export function validateBackup(input) {
   if (errors.length) return { ok: false, errors: errors.slice(0, 12) };
   return {
     ok: true, errors: [],
-    data: { trip: { ...trip, name: trip.name.trim() }, people, entries, expenses, activities, receipts },
+    data: { trip: { ...trip, name: trip.name.trim() }, people, entries, expenses, activities, receipts, plan },
     summary: { tripName: trip.name.trim(), start: trip.start, end: trip.end, currency: trip.currency,
       entries: entries.length, expenses: expenses.length, activities: activities.length, receipts: receipts.length, exportedAt: isStr(raw.exportedAt, 30) ? raw.exportedAt : '' },
   };

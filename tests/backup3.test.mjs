@@ -89,3 +89,21 @@ test('nota em moeda estrangeira confirmada exige o valor convertido e bate com o
   b.receipts[0].convertedTotalCents = null;
   assert.equal(validateBackup(b).ok, false);
 });
+
+/* ---------- planejamento diário no backup (campo opcional) ---------- */
+test('backup guarda o planejamento diário e restaura igual', () => {
+  const plan = { reservePct: 15, scenario: 'mid', includeToday: true, weights: { '2026-12-05': 4, '2026-12-06': 0 } };
+  const b = JSON.parse(JSON.stringify(buildBackup({ ...state, plan }, new Date(2026, 11, 5))));
+  assert.deepEqual(b.plan, plan);
+  const r = validateBackup(b);
+  assert.ok(r.ok, r.errors.join('|'));
+  assert.deepEqual(r.data.plan, plan);
+});
+test('backup sem planejamento (ou antigo) restaura com plan nulo', () => {
+  const b = good(); delete b.plan;
+  const r = validateBackup(b); assert.ok(r.ok); assert.equal(r.data.plan, null);
+  assert.equal(validateBackup(good()).data.plan, null);
+});
+for (const [nome, plan] of Object.entries({ 'reserva alta demais': { reservePct: 80 }, 'cenário inválido': { scenario: 'x' }, 'peso fora da faixa': { weights: { '2026-12-05': 9 } }, 'data inválida': { weights: { '2026-02-30': 2 } }, 'texto': 'x' })) {
+  test(`rejeita planejamento: ${nome}`, () => { const b = good(); b.plan = plan; assert.equal(validateBackup(b).ok, false); });
+}

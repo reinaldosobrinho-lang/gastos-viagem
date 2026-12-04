@@ -48,12 +48,18 @@ Por padrão calcula sobre o valor **antes do imposto**; desmarque para calcular 
 **Criar nota com esta gorjeta** já abre a nota com a gorjeta, o total e o imposto preenchidos; falta só digitar os itens.
 Não existe percentual obrigatório nos EUA; confira se a conta já tem "gratuity" ou "service charge".
 
+## Planejamento de gastos por dia
+Cronograma > **📅 Planejar gastos por dia**. O app pega o **saldo atual**, tira uma **reserva de segurança** (padrão 10%) e o custo das atividades que ainda faltam (cenário mínimo, médio ou máximo; padrão máximo) e reparte a **sobra para gastos livres** (refeições, transporte, compras...) pelos dias, conforme o **peso** de cada um (0×, ½×, 1×, 1½×, 2×).
+**Teto do dia** = atividades do dia + parte dos gastos livres. Começa amanhã (ou hoje, se marcar). Dia só de descanso/retorno vem sugerido com ½×.
+O plano se recalcula sozinho a cada gasto lançado e aparece também nos cards de dia e no Painel. As configurações entram no backup.
+
 ## Backup
 Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar valida o arquivo e pede confirmação antes de sobrescrever. Faça um backup antes e depois da viagem.
 
 ## Testes (no computador)
 - `npm test` — cálculos, divisões, datas, backup e consistência do PWA.
 - `NODE_PATH=$(npm root -g) node tests/e2e-smoke.cjs` — fluxo da Fase 1 no Chromium (precisa do Playwright).
+- `NODE_PATH=$(npm root -g) node tests/e2e-plano.cjs` — planejamento diário.
 - `NODE_PATH=$(npm root -g) node tests/e2e-gorjeta.cjs` — calculadora de gorjeta.
 - `NODE_PATH=$(npm root -g) node tests/e2e-notas.cjs` — notas fiscais (dados fictícios).
 - `NODE_PATH=$(npm root -g) node tests/e2e-valores.cjs` — tela "Definir valores" (dados fictícios).

@@ -60,7 +60,7 @@ export async function loadAll() {
     }
     tx.oncomplete = () => {
       const m = Object.fromEntries(r.meta.map((x) => [x.key, x.value]));
-      resolve({ trip: m.trip ?? null, people: m.people ?? [], entries: r.entries, expenses: r.expenses, activities: r.activities, receipts: r.receipts });
+      resolve({ trip: m.trip ?? null, plan: m.plan ?? null, people: m.people ?? [], entries: r.entries, expenses: r.expenses, activities: r.activities, receipts: r.receipts });
     };
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error('Leitura cancelada.'));
@@ -88,6 +88,8 @@ export const deleteActivity = (id, unlinkedExpenses) => write(['activities', 'ex
   unlinkedExpenses.forEach((x) => ex.put(x));
 });
 
+/** Configuração do planejamento diário (reserva, cenário, pesos). Fica no store 'meta'; sem mudança de versão do banco. */
+export const savePlan = (plan) => write(['meta'], (tx) => tx.objectStore('meta').put({ key: 'plan', value: plan }));
 export const putReceipt = (r) => write(['receipts'], (tx) => tx.objectStore('receipts').put(r));
 /** Confirma uma nota: grava a nota e o ÚNICO gasto dela na mesma transação. */
 export const putReceiptAndExpense = (receipt, expense) => write(['receipts', 'expenses'], (tx) => {
@@ -111,7 +113,7 @@ export async function getPhoto(id) {
 }
 
 /** Substitui TUDO numa única transação: se algo falhar, nada muda. */
-export const replaceAll = ({ trip, people, entries, expenses, activities, receipts }) =>
+export const replaceAll = ({ trip, people, entries, expenses, activities, receipts, plan = null }) =>
   write(['meta', 'entries', 'expenses', 'activities', 'receipts', 'receiptPhotos'], (tx) => {
     const meta = tx.objectStore('meta');
     const en = tx.objectStore('entries');
@@ -122,6 +124,7 @@ export const replaceAll = ({ trip, people, entries, expenses, activities, receip
     tx.objectStore('receiptPhotos').clear(); // o backup não inclui fotos
     meta.put({ key: 'trip', value: trip });
     meta.put({ key: 'people', value: people });
+    if (plan) meta.put({ key: 'plan', value: plan });
     entries.forEach((e) => en.put(e));
     expenses.forEach((x) => ex.put(x));
     activities.forEach((a) => ac.put(a));

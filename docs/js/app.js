@@ -13,6 +13,7 @@ import { applyBulkPrices } from './bulk-price.js';
 import { computeReceipt, findDuplicates } from './receipt.js';
 import { compressImage } from './image.js';
 import { tipOptions, normalizePcts, DEFAULT_TIP_PCTS } from './tip.js';
+import { computePlan, normalizePlan, defaultPlan, SCENARIOS, WEIGHT_LABELS, MAX_RESERVE_PCT } from './plan.js';
 import { dashboard } from './calc.js';
 import { buildBackup, validateBackup } from './backup.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
@@ -22,7 +23,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
-let S = { trip: null, people: [], entries: [], expenses: [], activities: [], receipts: [] };
+let S = { trip: null, plan: null, people: [], entries: [], expenses: [], activities: [], receipts: [] };
 let view = 'painel';
 const fmt = (c) => formatMoney(c, S.trip.currency);
 const hasData = () => S.entries.length > 0 || S.expenses.length > 0 || S.activities.length > 0 || S.receipts.length > 0;
@@ -126,6 +127,15 @@ function renderPainel() {
       <div class="kv"><span>Saldo projetado (máximo)</span><b class="${F.trip.projMax < 0 ? 'neg' : ''}">${fmt(F.trip.projMax)}</b></div>
       <button class="btn" data-act="goto" data-view="crono">Ver cronograma</button></div>`;
   }
+  let planCard = '';
+  if (S.plan) {
+    const { today: td, P } = planData();
+    const next = P.days[0];
+    if (next) planCard = `<div class="card"><h2>Planejamento diário</h2>
+      <div class="kv"><span>Teto de ${next.date === td ? 'hoje' : `${formatDateLong(next.date)} (${formatDateBR(next.date)})`}</span><b>${fmt(next.total)}</b></div>
+      <div class="kv"><span>Sobra para gastos livres (todos os dias)</span><b class="${P.shortfall ? 'neg' : ''}">${P.shortfall ? `−${fmt(P.shortfall)}` : fmt(P.free)}</b></div>
+      <button class="btn" data-act="plan">Ver planejamento por dia</button></div>`;
+  }
   $('app').innerHTML = `${alerts.join('')}${status}
     <div class="card hero"><div class="label">Saldo disponível</div><div class="value ${D.balance < 0 ? 'neg' : ''}">${fmt(D.balance)}</div>
       <div class="hint">Entradas ${fmt(D.totalIn)} − gastos ${fmt(D.totalSpent)}</div></div>
@@ -141,7 +151,7 @@ function renderPainel() {
       ${D.perPerson.map((p) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(p.name)}</span><strong>${fmt(p.cents)}</strong></div>
         <div class="bar"><i style="width:${Math.round((p.cents / maxP) * 100)}%"></i></div></div>`).join('')}
       <p class="hint">Soma das partes de cada gasto atribuídas à pessoa.</p></div>
-    ${forecastCard}
+    ${forecastCard}${planCard}
     <button class="btn primary" data-act="new-expense">+ Novo gasto</button>`;
 }
 
@@ -189,6 +199,89 @@ function renderSaldo() {
       <div class="hint">Entradas ${fmt(D.totalIn)} − gastos ${fmt(D.totalSpent)}</div></div>
     <button class="btn primary" data-act="new-entry" style="margin-top:0">+ Nova entrada de saldo</button>
     ${body || '<p class="muted center" style="margin-top:32px">Nenhuma entrada lançada ainda.</p>'}`;
+}
+
+/* ---------- Planejamento de gastos diários ---------- */
+const getPlan = () => normalizePlan(S.plan) ?? defaultPlan();
+
+function planData() {
+  const today = todayLocal();
+  const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today });
+  const F = computeForecast({ trip: S.trip, people: S.people, activities: S.activities, expenses: S.expenses, today, balance: D.balance });
+  const plan = getPlan();
+  return { plan, today, P: computePlan({ trip: S.trip, today, balance: D.balance, forecast: F, activities: S.activities, plan }) };
+}
+
+function planHtml() {
+  const { plan, today, P } = planData();
+  const scn = SCENARIOS.find((x) => x.id === plan.scenario).label.toLowerCase();
+  const settings = `<div class="card"><h2>Ajustes</h2>
+    <label>Reserva de segurança (% do saldo)<select id="planReserve">${[0, 5, 10, 15, 20, 25, 30, 40, MAX_RESERVE_PCT].map((v) => `<option value="${v}" ${v === plan.reservePct ? 'selected' : ''}>${v}%</option>`).join('')}</select></label>
+    <p class="hint" style="margin-bottom:0">Atividades previstas: usar o valor</p>
+    <div class="seg3">${SCENARIOS.map((x) => `<button type="button" data-scn="${x.id}" class="${x.id === plan.scenario ? 'on' : ''}">${x.label}</button>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="planToday" ${plan.includeToday ? 'checked' : ''}> Incluir hoje no planejamento</label>
+    <p class="hint">Sem marcar, o plano começa amanhã. Marcando, hoje entra na divisão com o que ainda resta do saldo.</p></div>`;
+  if (!P.windowDates.length) return `<div class="alert info">Não há dias a planejar: a viagem já terminou (ou não há dias restantes).</div>${settings}`;
+
+  const alerts = [];
+  if (P.shortfall > 0) alerts.push(`<div class="alert danger" role="alert"><strong>O saldo não cobre a reserva e as atividades previstas.</strong> Faltam ${fmt(P.shortfall)}; por isso os gastos livres estão zerados. Diminua a reserva, escolha o cenário mínimo, ou lance mais saldo.</div>`);
+  if (P.unallocated > 0) alerts.push(`<div class="alert warn" role="alert"><strong>${fmt(P.unallocated)} sem destino:</strong> todos os dias estão com peso 0×. Aumente o peso de algum dia.</div>`);
+  const nodata = S.activities.some((a) => a.status === 'planned' && !isPriced(a));
+  const origin = `<div class="card"><h2>De onde vem o orçamento</h2>
+    <div class="kv"><span>Saldo atual</span><b class="${projCls(P.balance)}">${fmt(P.balance)}</b></div>
+    <div class="kv"><span>− Reserva (${plan.reservePct}%)</span><b>${fmt(P.reserve)}</b></div>
+    <div class="kv"><span>− Atividades previstas (${scn})</span><b>${fmt(P.windowActivity + P.otherActivity)}</b></div>
+    ${P.otherActivity ? `<p class="hint">Inclui ${fmt(P.otherActivity)} de atividades atrasadas ou fora do período, que ainda custam mas não têm dia neste plano.</p>` : ''}
+    <div class="kv"><span><strong>= Sobra para gastos livres</strong></span><b class="${P.shortfall ? 'neg' : ''}">${P.shortfall ? `−${fmt(P.shortfall)}` : fmt(P.free)}</b></div>
+    <p class="hint">Gastos livres: refeições, transporte, compras e tudo que não está numa atividade. Dividido em ${P.windowDates.length} dia${P.windowDates.length === 1 ? '' : 's'} pelo peso de cada um.${nodata ? ' Há atividades sem valor previsto: elas ainda não entram na conta.' : ''}</p></div>`;
+
+  const days = P.days.map((d) => {
+    const acts = d.activities.map((id) => S.activities.find((a) => a.id === id)).filter(Boolean);
+    const label = d.date === today ? `Hoje · ${formatDateBR(d.date)}` : `${formatDateLong(d.date)} · ${formatDateBR(d.date)}`;
+    return `<div class="card pday"><div class="pd-head"><strong>${esc(label)}</strong><span aria-hidden="true">${acts.slice(0, 4).map((a) => esc(iconOf(a))).join(' ')}</span></div>
+      ${acts.length ? `<p class="hint" style="margin:0 0 4px">${esc(acts.map((a) => a.title).join(' · '))}</p>` : ''}
+      <div class="kv"><span>Atividades previstas</span><b>${fmt(d.activityCost)}</b></div>
+      <div class="kv"><span>Gastos livres</span><b>${fmt(d.free)}</b></div>
+      <div class="kv pd-total"><span>Teto do dia</span><b>${fmt(d.total)}</b></div>
+      <div class="pd-w"><button type="button" class="mini" data-w="-1" data-date="${d.date}" aria-label="Diminuir o peso do dia">−</button>
+        <span>Peso <strong>${WEIGHT_LABELS[d.weight]}</strong>${d.isDefaultWeight ? ' <span class="muted">(sugerido)</span>' : ''}</span>
+        <button type="button" class="mini" data-w="1" data-date="${d.date}" aria-label="Aumentar o peso do dia">+</button></div></div>`;
+  }).join('');
+  const total = P.days.reduce((n, d) => n + d.total, 0);
+  return `${alerts.join('')}${origin}${settings}<h2 style="margin:16px 0 6px">Teto por dia</h2>${days}
+    <div class="card"><div class="kv"><span>Soma dos tetos dos dias</span><b>${fmt(total)}</b></div>
+      <p class="hint">Reserva ${fmt(P.reserve)}${P.otherActivity ? ` + atividades fora dos dias ${fmt(P.otherActivity)}` : ''} + tetos = saldo atual${P.shortfall ? ' (o saldo é menor que a soma por causa do que falta)' : ''}.
+      O plano se recalcula sozinho a cada gasto lançado.</p>
+      <button class="btn" type="button" data-reset-w>Voltar aos pesos sugeridos</button></div>`;
+}
+
+async function openPlanSheet() {
+  const body = openSheet('Planejamento diário', '<div id="planRoot"></div>');
+  const root = body.querySelector('#planRoot');
+  const draw = () => { root.innerHTML = planHtml(); };
+  const update = async (patch) => {
+    const plan = { ...getPlan(), ...patch };
+    try { await db.savePlan(plan); S.plan = plan; draw(); }
+    catch { toast('Não foi possível salvar no aparelho.'); }
+  };
+  root.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    if (b.dataset.scn) update({ scenario: b.dataset.scn });
+    else if (b.dataset.w) {
+      const { P } = planData();
+      const day = P.days.find((d) => d.date === b.dataset.date);
+      if (!day) return;
+      const w = Math.min(4, Math.max(0, day.weight + Number(b.dataset.w)));
+      update({ weights: { ...getPlan().weights, [day.date]: w } });
+    } else if (b.hasAttribute('data-reset-w')) update({ weights: {} });
+  });
+  root.addEventListener('change', (ev) => {
+    if (ev.target.id === 'planReserve') update({ reservePct: Number(ev.target.value) });
+    else if (ev.target.id === 'planToday') update({ includeToday: ev.target.checked });
+  });
+  if (S.plan === null) { try { await db.savePlan(getPlan()); S.plan = getPlan(); } catch { /* segue com o padrão em memória */ } }
+  draw();
 }
 
 /* ---------- Cronograma e previsão ---------- */
@@ -323,6 +416,7 @@ function renderCronograma() {
     const shown = F.noForecastDays.slice(0, 5).map(formatDateBR).join(', ');
     parts.push(`<div class="alert info"><strong>${F.noForecastDays.length} dia${F.noForecastDays.length === 1 ? '' : 's'} sem previsão</strong> (${shown}${F.noForecastDays.length > 5 ? '…' : ''}). Lembre de incluir refeições e transporte.</div>`);
   }
+  parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button>');
   parts.push('<div class="card tl" id="tlCard"></div>');
   parts.push(`<div class="card"><h2>Viagem toda</h2>
     <div class="kv"><span>Saldo atual</span><b class="${projCls(t.balance)}">${fmt(t.balance)}</b></div>
@@ -342,6 +436,7 @@ function renderCronograma() {
 
   parts.push('<button class="btn primary" data-act="new-activity" style="margin-top:0">+ Nova atividade</button><button class="btn" data-act="bulk-price">Definir valores das atividades</button><button class="btn" data-act="import-schedule">Importar cronograma (.json)</button><button class="btn" data-act="paste-schedule">Colar cronograma (texto)</button>');
 
+  const planByDate = S.plan ? Object.fromEntries(planData().P.days.map((x) => [x.date, x])) : {};
   const visible = F.days.filter((d) => d.future || d.activities.length || d.realSpent > 0);
   parts.push(visible.map((d) => {
     const label = d.date === today ? `Hoje · ${formatDateBR(d.date)}` : `${formatDateLong(d.date)} · ${formatDateBR(d.date)}`;
@@ -358,6 +453,7 @@ function renderCronograma() {
       ${d.outOfRange ? '<p class="hint neg">Fora do período da viagem.</p>' : ''}
       <div class="kv"><span>Gasto real</span><b>${fmt(d.realSpent)}</b></div>
       ${dayPlanned(d.activities) ? `<div class="kv"><span>Planejado no dia</span><b>${dayPlanned(d.activities)}</b></div>` : ''}
+      ${planByDate[d.date] ? `<div class="kv pd-total"><span>Teto do dia (planejamento)</span><b>${fmt(planByDate[d.date].total)}</b></div>` : ''}
       ${d.future ? `<div class="kv"><span>Previsão restante</span><b>${range(d.remMin, d.remMax)}</b></div>
         <div class="kv"><span>Saldo projetado (mín. / máx.)</span><b><span class="${projCls(d.projMin)}">${fmt(d.projMin)}</span> / <span class="${projCls(d.projMax)}">${fmt(d.projMax)}</span></b></div>` : ''}
       ${d.noForecast ? '<p class="hint">Sem previsão neste dia. Lembre de incluir refeições e transporte.</p>' : ''}
@@ -1373,6 +1469,7 @@ document.addEventListener('click', (ev) => {
   else if (act === 'paste-schedule') openPasteSheet();
   else if (act === 'new-note') openNoteSourceSheet();
   else if (act === 'tip-calc') openTipSheet();
+  else if (act === 'plan') openPlanSheet();
   else if (act === 'open-receipt') openReceiptSheet(el.dataset.id);
   else if (act === 'bulk-price') openBulkPriceSheet();
   else if (act === 'set-status') setActivityStatus(el.dataset.id, el.dataset.status);
