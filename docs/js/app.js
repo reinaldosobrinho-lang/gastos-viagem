@@ -14,6 +14,7 @@ import { computeReceipt, findDuplicates } from './receipt.js';
 import { compressImage } from './image.js';
 import { tipOptions, normalizePcts, DEFAULT_TIP_PCTS } from './tip.js';
 import { computePlan, normalizePlan, defaultPlan, SCENARIOS, WEIGHT_LABELS, MAX_RESERVE_PCT } from './plan.js';
+import { analyzeSpending, estimateDays, projectionTotal, DAY_TYPES, typeLabel, typeIcon } from './behavior.js';
 import { dashboard } from './calc.js';
 import { buildBackup, validateBackup } from './backup.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
@@ -284,6 +285,69 @@ async function openPlanSheet() {
   draw();
 }
 
+/* ---------- Análise do comportamento de gastos ---------- */
+function openInsightsSheet() {
+  const today = todayLocal();
+  const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today });
+  const F = computeForecast({ trip: S.trip, people: S.people, activities: S.activities, expenses: S.expenses, today, balance: D.balance });
+  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities });
+  const E = estimateDays({ trip: S.trip, today, activities: S.activities, analysis: A });
+  const PL = computePlan({ trip: S.trip, today, balance: D.balance, forecast: F, activities: S.activities, plan: getPlan() });
+  const tetoBy = Object.fromEntries(PL.days.map((d) => [d.date, d.total]));
+  const topCats = (cats) => Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+  if (!A.daysCount) {
+    openSheet('Análise de gastos', `<div class="alert info">Ainda não há dias encerrados para analisar. Depois que pelo menos um dia da viagem terminar e você tiver lançado os gastos dele, volte aqui.</div>`);
+    return;
+  }
+  const alerts = [];
+  if (A.daysWithoutRecords.length) alerts.push(`<div class="alert warn"><strong>${A.daysWithoutRecords.length} dia${A.daysWithoutRecords.length === 1 ? '' : 's'} sem nenhum gasto lançado</strong> (${A.daysWithoutRecords.slice(0, 4).map(formatDateBR).join(', ')}${A.daysWithoutRecords.length > 4 ? '…' : ''}). Eles entram na conta com zero. Se vocês gastaram e não lançaram, a estimativa fica baixa demais.</div>`);
+  if (A.daysCount < 4) alerts.push(`<div class="alert info"><strong>Poucos dias de histórico (${A.daysCount}).</strong> A estimativa melhora a cada dia lançado. Trate os valores como ponto de partida.</div>`);
+
+  const resumo = `<div class="card"><h2>Seu ritmo até agora</h2>
+    <div class="kv"><span>Dias analisados</span><b>${A.daysCount}</b></div>
+    <div class="kv"><span>Total gasto nesses dias</span><b>${fmt(A.total)}</b></div>
+    <div class="kv"><span>Média por dia</span><b>${fmt(A.avgPerDay)}</b></div>
+    ${D.dailyLimit !== null ? `<div class="kv"><span>Limite diário para fechar a viagem</span><b class="${D.dailyLimit < A.avgPerDay ? 'neg' : 'pos'}">${fmt(D.dailyLimit)}</b></div>` : ''}
+    <p class="hint">Só dias já encerrados (hoje fica de fora). Hospedagem não entra: é um valor único, não um hábito diário.</p></div>`;
+
+  const rows = DAY_TYPES.filter((t) => A.byType[t.id]).map((t) => {
+    const s = A.byType[t.id];
+    return `<div class="person"><div class="kv"><strong>${esc(t.icon)} ${esc(t.label)}</strong><span>${s.n} dia${s.n === 1 ? '' : 's'}</span></div>
+      <div class="kv"><span>Média por dia</span><b>${fmt(s.mean)}</b></div>
+      ${s.n >= 2 ? `<div class="kv"><span>Menor e maior dia</span><b>${fmt(s.min)} a ${fmt(s.max)}</b></div>` : '<div class="hint" style="margin:0">Só 1 dia: não dá para medir a variação.</div>'}
+      ${s.total > 0 ? `<div class="hint" style="margin:2px 0 0">Onde vai o dinheiro: ${topCats(s.cats).map(([c, v]) => `${esc(categoryLabel(c))} ${Math.round((v / s.total) * 100)}%`).join(' · ')}</div>` : ''}</div>`;
+  }).join('');
+  const porTipo = `<div class="card"><h2>Por tipo de dia</h2>${rows}</div>`;
+
+  const cal = A.calibration ? `<div class="card"><h2>Gasto × previsto</h2>
+    <p style="margin:0">Nas ${A.calibration.n} atividade${A.calibration.n === 1 ? '' : 's'} com valor previsto e gastos vinculados, vocês gastaram <strong>${Math.round(A.calibration.ratio * 100)}%</strong> do valor médio previsto (${fmt(A.calibration.spent)} de ${fmt(A.calibration.forecast)}).</p>
+    <p class="hint">Se esse percentual ficar alto de forma repetida, vale subir o mínimo e o máximo das próximas atividades.</p></div>` : '';
+
+  const have = E.filter((e) => e.est !== null);
+  const estRows = E.map((e) => {
+    const teto = tetoBy[e.date];
+    const over = teto !== undefined && e.est !== null && e.est > teto;
+    return `<div class="card pday"><div class="pd-head"><strong>${esc(formatDateLong(e.date))} · ${formatDateBR(e.date)}</strong><span aria-hidden="true">${esc(typeIcon(e.type))}</span></div>
+      <p class="hint" style="margin:0 0 4px">${esc(typeLabel(e.type))} · ${e.fallback ? 'sem dia parecido: usei a média geral' : `base: ${e.basis} dia${e.basis === 1 ? '' : 's'} parecido${e.basis === 1 ? '' : 's'}`}</p>
+      <div class="kv pd-total"><span>Estimativa</span><b>${e.est === null ? '—' : fmt(e.est)}</b></div>
+      ${e.range ? `<div class="kv"><span>Faixa observada</span><b>${fmt(e.range[0])} a ${fmt(e.range[1])}</b></div>` : ''}
+      ${teto !== undefined ? `<div class="kv"><span>Teto do planejamento</span><b class="${over ? 'neg' : ''}">${fmt(teto)}</b></div>${over ? '<p class="hint neg" style="margin:0">A estimativa passa do teto deste dia.</p>' : ''}` : ''}</div>`;
+  }).join('');
+  const totalEst = projectionTotal(E);
+  const fim = D.balance - totalEst;
+  const proj = E.length ? `<div class="card"><h2>Se o ritmo continuar</h2>
+    <div class="kv"><span>Estimativa dos ${E.length} dia${E.length === 1 ? '' : 's'} que faltam</span><b>${fmt(totalEst)}</b></div>
+    <div class="kv"><span>Saldo atual</span><b class="${projCls(D.balance)}">${fmt(D.balance)}</b></div>
+    <div class="kv pd-total"><span>${fim >= 0 ? 'Saldo ao fim da viagem' : 'Faltariam'}</span><b class="${fim < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(fim))}</b></div>
+    ${fim < 0 ? '<p class="hint neg">No ritmo atual o saldo não chega até o fim. Ajuste o planejamento ou lance mais saldo.</p>' : ''}
+    <p class="hint">Não inclui o que já foi comprado antes dos dias (ingressos e hospedagem pagos antes). Estimativa, não garantia.</p></div>` : '<div class="alert info">Não há dias depois de hoje para estimar.</div>';
+
+  openSheet('Análise de gastos', `${alerts.join('')}${resumo}${porTipo}${cal}
+    ${E.length ? `<h2 style="margin:16px 0 6px">Estimativa dos próximos dias</h2>${estRows}` : ''}${proj}
+    ${have.length ? '<button class="btn" type="button" data-act="plan-from-insights">Abrir o planejamento por dia</button>' : ''}`);
+}
+
 /* ---------- Cronograma e previsão ---------- */
 const range = (a, b) => (a === b ? fmt(a) : `${fmt(a)} a ${fmt(b)}`);
 const isPriced = (a) => a.min !== null && a.min !== undefined;
@@ -416,7 +480,7 @@ function renderCronograma() {
     const shown = F.noForecastDays.slice(0, 5).map(formatDateBR).join(', ');
     parts.push(`<div class="alert info"><strong>${F.noForecastDays.length} dia${F.noForecastDays.length === 1 ? '' : 's'} sem previsão</strong> (${shown}${F.noForecastDays.length > 5 ? '…' : ''}). Lembre de incluir refeições e transporte.</div>`);
   }
-  parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button>');
+  parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button><button class="btn" data-act="insights">📈 Analisar meus gastos e estimar</button>');
   parts.push('<div class="card tl" id="tlCard"></div>');
   parts.push(`<div class="card"><h2>Viagem toda</h2>
     <div class="kv"><span>Saldo atual</span><b class="${projCls(t.balance)}">${fmt(t.balance)}</b></div>
@@ -1470,6 +1534,8 @@ document.addEventListener('click', (ev) => {
   else if (act === 'new-note') openNoteSourceSheet();
   else if (act === 'tip-calc') openTipSheet();
   else if (act === 'plan') openPlanSheet();
+  else if (act === 'insights') openInsightsSheet();
+  else if (act === 'plan-from-insights') { closeSheet(); openPlanSheet(); }
   else if (act === 'open-receipt') openReceiptSheet(el.dataset.id);
   else if (act === 'bulk-price') openBulkPriceSheet();
   else if (act === 'set-status') setActivityStatus(el.dataset.id, el.dataset.status);

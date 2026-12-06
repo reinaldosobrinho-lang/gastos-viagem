@@ -53,12 +53,18 @@ Cronograma > **📅 Planejar gastos por dia**. O app pega o **saldo atual**, tir
 **Teto do dia** = atividades do dia + parte dos gastos livres. Começa amanhã (ou hoje, se marcar). Dia só de descanso/retorno vem sugerido com ½×.
 O plano se recalcula sozinho a cada gasto lançado e aparece também nos cards de dia e no Painel. As configurações entram no backup.
 
+## Análise dos seus gastos e estimativa
+Cronograma > **📈 Analisar meus gastos e estimar**. Tudo é calculado no aparelho, com o que foi lançado; nada é enviado.
+Cada dia já encerrado recebe um **tipo** (parque, compras, jogo/evento, passeio, viagem, descanso, sem atividade) pelas atividades do cronograma. O app mostra a média, o menor e o maior dia de cada tipo e em que categorias o dinheiro vai, e **estima cada dia futuro pela média dos dias parecidos** (sem dia parecido, usa a média geral). Compara a estimativa com o teto do planejamento e projeta o saldo ao fim da viagem. Hospedagem não entra na média. A faixa só aparece com 2 ou mais dias do tipo.
+Para a estimativa ser útil, lance os gastos de cada dia e mantenha as atividades do cronograma.
+
 ## Backup
 Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar valida o arquivo e pede confirmação antes de sobrescrever. Faça um backup antes e depois da viagem.
 
 ## Testes (no computador)
 - `npm test` — cálculos, divisões, datas, backup e consistência do PWA.
 - `NODE_PATH=$(npm root -g) node tests/e2e-smoke.cjs` — fluxo da Fase 1 no Chromium (precisa do Playwright).
+- `NODE_PATH=$(npm root -g) node tests/e2e-analise.cjs` — análise e estimativa de gastos.
 - `NODE_PATH=$(npm root -g) node tests/e2e-plano.cjs` — planejamento diário.
 - `NODE_PATH=$(npm root -g) node tests/e2e-gorjeta.cjs` — calculadora de gorjeta.
 - `NODE_PATH=$(npm root -g) node tests/e2e-notas.cjs` — notas fiscais (dados fictícios).

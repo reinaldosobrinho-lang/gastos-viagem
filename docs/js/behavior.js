@@ -1,0 +1,90 @@
+// Análise do comportamento de gastos e estimativa dos próximos dias (puro, testável, sem IA e sem rede).
+//
+// Método (transparente):
+// 1. Cada dia JÁ ENCERRADO da viagem (antes de hoje) recebe um TIPO pelas suas atividades: parque, compras, jogo/evento,
+//    passeio, viagem, descanso, outro, ou "sem atividade". Vale a atividade de maior prioridade do dia.
+// 2. O gasto real do dia é a soma dos gastos lançados naquela data (hospedagem fica de fora: é um valor único, não um hábito diário).
+// 3. A estimativa de um dia futuro é a MÉDIA dos dias encerrados do mesmo tipo. Sem histórico do tipo, usa a média geral.
+//    A faixa (mín. a máx. observados) só aparece com 2+ dias do tipo: com 1 dia só, não há como medir variação.
+import { addDays, diffDays } from './dates.js';
+import { sum } from './money.js';
+import { suggestIcon } from './icons.js';
+import { roundDivHalfUp } from './tip.js';
+
+export const DAY_TYPES = [
+  { id: 'park', label: 'Parque', icon: '🎢' }, { id: 'shopping', label: 'Compras', icon: '🛍️' }, { id: 'game', label: 'Jogo ou evento', icon: '🏟️' },
+  { id: 'outing', label: 'Passeio', icon: '🏖️' }, { id: 'travel', label: 'Viagem', icon: '✈️' }, { id: 'rest', label: 'Descanso', icon: '🛋️' },
+  { id: 'other', label: 'Outros', icon: '📍' }, { id: 'none', label: 'Sem atividade', icon: '▫️' },
+];
+const PRIORITY = ['park', 'shopping', 'game', 'outing', 'travel', 'rest', 'other'];
+const ICON_TYPE = new Map([
+  ...['🏰', '🎢', '🎡', '🎬', '🌐', '🦁', '🐬', '🚀'].map((e) => [e, 'park']),
+  ...['🛍️', '🛒'].map((e) => [e, 'shopping']),
+  ...['🏟️', '🏒', '🏀', '⚽', '🎭', '🎟️'].map((e) => [e, 'game']),
+  ...['🏖️', '🚤', '🌹', '🌇', '🌳', '📸', '🏁', '🎄'].map((e) => [e, 'outing']),
+  ...['✈️', '🚗'].map((e) => [e, 'travel']),
+  ...['🛋️', '🏨'].map((e) => [e, 'rest']),
+  ...['🍽️', '☕', '🍔'].map((e) => [e, 'meal']), // refeição sozinha não define o tipo do dia
+]);
+export const typeLabel = (id) => DAY_TYPES.find((t) => t.id === id)?.label ?? 'Outros';
+export const typeIcon = (id) => DAY_TYPES.find((t) => t.id === id)?.icon ?? '📍';
+
+export const activityType = (a) => ICON_TYPE.get(a.icon || suggestIcon(a.title)) ?? 'other';
+
+export function dayType(dayActivities) {
+  const types = dayActivities.filter((a) => a.status !== 'cancelled').map(activityType).filter((t) => t !== 'meal');
+  if (!types.length) return 'none';
+  return PRIORITY.find((t) => types.includes(t)) ?? 'other';
+}
+
+const EXCLUDED_CATEGORIES = new Set(['hospedagem']);
+const mean = (total, n) => roundDivHalfUp(total, n);
+
+export function analyzeSpending({ trip, today, expenses, activities }) {
+  const days = [];
+  for (let d = trip.start; diffDays(trip.end, d) >= 0 && diffDays(today, d) > 0; d = addDays(d, 1)) {
+    const own = expenses.filter((x) => x.date === d && !EXCLUDED_CATEGORIES.has(x.category));
+    const byCat = {};
+    for (const x of own) byCat[x.category] = (byCat[x.category] ?? 0) + x.cents;
+    days.push({ date: d, type: dayType(activities.filter((a) => a.date === d)), spend: sum(own.map((x) => x.cents)), byCat, records: own.length });
+  }
+  const byType = {};
+  for (const d of days) {
+    const t = (byType[d.type] ??= { n: 0, total: 0, min: Infinity, max: -Infinity, cats: {} });
+    t.n += 1; t.total += d.spend; t.min = Math.min(t.min, d.spend); t.max = Math.max(t.max, d.spend);
+    for (const [c, v] of Object.entries(d.byCat)) t.cats[c] = (t.cats[c] ?? 0) + v;
+  }
+  for (const t of Object.values(byType)) t.mean = mean(t.total, t.n);
+  const total = sum(days.map((d) => d.spend));
+
+  // Quanto vocês gastam em relação ao previsto: atividades com valor, já passadas, com gasto vinculado.
+  const cal = activities.filter((a) => a.status !== 'cancelled' && a.min !== null && a.min !== undefined && diffDays(today, a.date) > 0)
+    .map((a) => ({ spent: sum(expenses.filter((x) => x.activityId === a.id).map((x) => x.cents)), mid: Math.floor((a.min + a.max + 1) / 2) }))
+    .filter((c) => c.spent > 0 && c.mid > 0);
+  const calibration = cal.length
+    ? { n: cal.length, spent: sum(cal.map((c) => c.spent)), forecast: sum(cal.map((c) => c.mid)), ratio: sum(cal.map((c) => c.spent)) / sum(cal.map((c) => c.mid)) }
+    : null;
+
+  return {
+    days, daysCount: days.length, total, avgPerDay: days.length ? mean(total, days.length) : null, byType,
+    daysWithoutRecords: days.filter((d) => d.records === 0).map((d) => d.date), calibration,
+  };
+}
+
+/** Estimativa para cada dia depois de hoje (hoje ainda está em andamento). */
+export function estimateDays({ trip, today, activities, analysis }) {
+  const out = [];
+  const first = addDays(today, 1);
+  const start = diffDays(first, trip.start) < 0 ? trip.start : first;
+  for (let d = start; diffDays(trip.end, d) >= 0; d = addDays(d, 1)) {
+    const type = dayType(activities.filter((a) => a.date === d));
+    const st = analysis.byType[type];
+    let est = null; let range = null; let basis = 0; let fallback = false;
+    if (st) { est = st.mean; basis = st.n; if (st.n >= 2) range = [st.min, st.max]; }
+    else if (analysis.avgPerDay !== null) { est = analysis.avgPerDay; fallback = true; }
+    out.push({ date: d, type, est, range, basis, fallback });
+  }
+  return out;
+}
+
+export const projectionTotal = (estimates) => sum(estimates.map((e) => e.est ?? 0));
