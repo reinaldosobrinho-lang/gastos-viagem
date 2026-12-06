@@ -145,7 +145,8 @@ test('linha do tempo: estimativa por dia, teto e saldo no ritmo estimado (hoje �
   const svg = buildTimelineSvg(T, { label: String }).plot;
   assert.equal((svg.match(/class="tl-est-dot"/g) || []).length, 2);
   assert.equal((svg.match(/class="tl-est-range"/g) || []).length, 1);   // faixa só onde existe
-  assert.equal((svg.match(/class="tl-teto"/g) || []).length, 1);
+  assert.equal((svg.match(/class="tl-teto-dot"/g) || []).length, 1);   // 1 dia com teto: só o ponto, a linha precisa de 2+
+  assert.ok(!svg.includes('tl-teto-line'));
   assert.ok(svg.includes('class="tl-est"'));
   assert.ok(!/NaN|undefined|Infinity/.test(svg));
 });
@@ -156,4 +157,29 @@ test('linha do tempo: sem estimativas, nada de estimativa no gráfico (e nada qu
   assert.ok(T.days.every((x) => x.est === null && x.estBal === null));
   const svg = buildTimelineSvg(T, { label: String }).plot;
   assert.ok(!svg.includes('tl-est') && !svg.includes('tl-teto'));
+});
+
+test('linha do gasto planejado (pode gastar): liga os dias, escreve o valor e pode ser ligada/desligada', () => {
+  const tr = { name: 'T', start: '2026-10-01', end: '2026-10-05', currency: 'USD' };
+  const today = '2026-10-02';
+  const F = computeForecast({ trip: tr, people, activities: [], expenses: [], today, balance: 100000 });
+  const estimates = ['03', '04', '05'].map((d) => ({ date: `2026-10-${d}`, est: 20000, range: null }));
+  const allow = { '2026-10-03': 32289, '2026-10-04': 12500, '2026-10-05': 15000 };
+  const teto = { '2026-10-03': 30000, '2026-10-04': 30000, '2026-10-05': 30000 };
+  const T = timelineData({ entries: [], expenses: [], activities: [], forecast: F, today, estimates, teto, allow, balanceNow: 100000 });
+  assert.deepEqual(T.days.map((d) => d.allow), [null, null, 32289, 12500, 15000]);
+  const full = buildTimelineSvg(T, { label: (v) => String(v / 100) }).plot;
+  assert.equal((full.match(/<polyline class="tl-plan-line"/g) || []).length, 1);
+  assert.equal((full.match(/class="tl-plan-dot"/g) || []).length, 3);
+  assert.deepEqual([...full.matchAll(/class="tl-plan-lbl"[^>]*>([^<]+)</g)].map((m) => m[1]), ['322.89', '125', '150']); // valores escritos
+  assert.equal((full.match(/<polyline class="tl-teto-line"/g) || []).length, 1);
+  const noAllow = buildTimelineSvg(T, { label: String, show: { allow: false } }).plot;
+  assert.ok(!noAllow.includes('tl-plan-') && noAllow.includes('tl-teto-line') && noAllow.includes('tl-est-dot'));
+  const none = buildTimelineSvg(T, { label: String, show: { allow: false, teto: false, est: false } }).plot;
+  assert.ok(!/tl-plan-line|tl-plan-dot|tl-teto|tl-est-dot|tl-est-lbl/.test(none));
+  assert.ok(!/NaN|undefined|Infinity/.test(full + noAllow + none));
+  // um único dia com valor: só ponto e rótulo (linha precisa de 2+)
+  const one = timelineData({ entries: [], expenses: [], activities: [], forecast: F, today, estimates, teto: {}, allow: { '2026-10-05': 100 }, balanceNow: 100000 });
+  const svg1 = buildTimelineSvg(one, { label: String }).plot;
+  assert.ok(!svg1.includes('tl-plan-line') && svg1.includes('tl-plan-dot'));
 });

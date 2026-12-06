@@ -538,6 +538,8 @@ const projCls = (v) => (v !== null && v < 0 ? 'neg' : '');
 
 /* --- linha do tempo --- */
 let tlSelDate = null;
+// séries do gráfico por dia que o usuário quer ver (lembrado só neste aparelho)
+let tlShow = (() => { try { return { allow: true, teto: true, est: true, ...JSON.parse(localStorage.getItem('tlShow')) }; } catch { return { allow: true, teto: true, est: true }; } })();
 let tlAnimate = false;
 let tlTimer = null;
 
@@ -574,27 +576,33 @@ function initTimeline(F) {
   const card = $('tlCard');
   if (!card) return;
   const ins = getInsights();
-  const tetoMap = S.plan ? Object.fromEntries(planData().P.days.map((x) => [x.date, x.total])) : {};
+  const tetoMap = Object.fromEntries(planData().P.days.map((x) => [x.date, x.total])); // sempre: usa o plano padrão se ainda não foi aberto
   const T = timelineData({ entries: S.entries, expenses: S.expenses, activities: S.activities, forecast: F, today: ins.today,
     estimates: ins.A.daysCount > 0 ? ins.E : [], teto: tetoMap, allow: ins.allow?.byDate ?? {}, balanceNow: F.trip.balance });
   if (!T.days.length) return;
   const hasEst = T.days.some((x) => x.est !== null);
   const hasTeto = T.days.some((x) => x.teto !== null);
+  const hasAllow = T.days.some((x) => x.allow !== null);
   const digits = minorDigits(S.trip.currency);
   const nf = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
   const label = (v) => nf.format(v / 10 ** digits);
-  const ch = buildTimelineSvg(T, { label });
+  let ch = buildTimelineSvg(T, { label, show: tlShow });
+  const toggles = [['allow', 'Pode gastar (planejado)', hasAllow], ['teto', 'Teto do plano', hasTeto], ['est', 'Costuma gastar', hasEst]]
+    .filter((x) => x[2]).map(([k, lb]) => `<button type="button" class="chip sm ${tlShow[k] ? 'on' : ''}" data-tl="${k}" aria-pressed="${tlShow[k]}">${lb}</button>`).join('');
   const anim = () => (tlAnimate ? 'tl-anim' : '');
   card.innerHTML = `<div class="tl-head"><h2>Linha do tempo</h2><button class="link" data-act="tl-play">▶ Reproduzir</button></div>
     <div class="tl-legend"><span class="lg"><i class="sw real-line"></i>Saldo real</span>
       <span class="lg"><i class="sw best"></i>Se gastar o mínimo</span><span class="lg"><i class="sw worst"></i>Se gastar o máximo</span>
-      <span class="lg"><i class="sw plan"></i>Planejado (mín. a máx.)</span><span class="lg"><i class="sw real-bar"></i>Gasto real</span>${hasEst ? '<span class="lg"><i class="sw est-dot"></i>Estimativa do dia</span><span class="lg"><i class="sw est-line"></i>Saldo no ritmo estimado</span>' : ''}${hasTeto ? '<span class="lg"><i class="sw teto"></i>Teto do plano</span>' : ''}</div>
+      <span class="lg"><i class="sw plan"></i>Planejado (mín. a máx.)</span><span class="lg"><i class="sw real-bar"></i>Gasto real</span>${hasAllow ? '<span class="lg"><i class="sw plan-line"></i>Gasto planejado (pode gastar)</span>' : ''}${hasTeto ? '<span class="lg"><i class="sw teto"></i>Teto do plano</span>' : ''}${hasEst ? '<span class="lg"><i class="sw est-dot"></i>Costuma gastar</span><span class="lg"><i class="sw est-line"></i>Saldo no ritmo estimado</span>' : ''}</div>
+    ${toggles ? `<div class="tl-toggles" role="group" aria-label="O que mostrar nas barras por dia"><span class="hint" style="margin:0 4px 0 0">Por dia, mostrar:</span>${toggles}</div>` : ''}
     <div class="tl-wrap"><div class="tl-axis">${ch.axis}</div><div class="tl-scroll ${anim()}" id="tlScroll">${ch.plot}</div></div>
     <p class="hint">Toque em um dia para ver os detalhes e fazer ajustes. Ponto marrom = atividade sem valor previsto.</p>
     <div id="tlDay" class="tl-day"></div>`;
   const scroll = $('tlScroll');
 
+  let curIdx = 0;
   const select = (i, scrollTo = false) => {
+    curIdx = i;
     tlSelDate = T.days[i].date;
     const sel = $('tlSel');
     if (sel) { sel.setAttribute('x', i * COL); sel.setAttribute('visibility', 'visible'); }
@@ -608,6 +616,18 @@ function initTimeline(F) {
   tlAnimate = false;
 
   card.onclick = (ev) => {
+    const tg = ev.target.closest('[data-tl]');
+    if (tg) {
+      tlShow[tg.dataset.tl] = !tlShow[tg.dataset.tl];
+      try { localStorage.setItem('tlShow', JSON.stringify(tlShow)); } catch { /* sem armazenamento: vale só nesta tela */ }
+      const sc = $('tlScroll'); const left = sc.scrollLeft;
+      ch = buildTimelineSvg(T, { label, show: tlShow });
+      card.querySelector('.tl-axis').innerHTML = ch.axis;
+      sc.classList.remove('tl-anim'); sc.innerHTML = ch.plot; sc.scrollLeft = left;
+      tg.classList.toggle('on', tlShow[tg.dataset.tl]); tg.setAttribute('aria-pressed', String(tlShow[tg.dataset.tl]));
+      select(curIdx);
+      return;
+    }
     const hit = ev.target.closest('.tl-hit');
     if (hit) { clearInterval(tlTimer); select(Number(hit.dataset.i)); return; }
     if (ev.target.closest('[data-act="tl-play"]')) {

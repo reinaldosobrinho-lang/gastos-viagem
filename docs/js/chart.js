@@ -1,7 +1,7 @@
 // Gráfico da linha do tempo em SVG (sem bibliotecas). Cores e animações vêm do CSS (classes tl-*).
 export const COL = 40; // largura de cada dia, em px
 const A = { top: 26, h: 190 }; // painel do saldo
-const B = { top: A.top + A.h + 24, h: 92 }; // painel planejado × real
+const B = { top: A.top + A.h + 24, h: 132 }; // painel planejado × real (mais alto: as linhas precisam de espaço)
 const ICO = { top: B.top + B.h + 8 }; // linha de ícones
 const XL = { top: ICO.top + 50 }; // rótulos de dia
 export const CHART_H = XL.top + 46;
@@ -22,7 +22,11 @@ function axisScale(min, max) {
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** T = saída de timelineData; label(v) formata centavos de forma compacta. Retorna { axis, plot, width, xOf }. */
-export function buildTimelineSvg(T, { label }) {
+// show: quais séries do painel "por dia" desenhar ({ allow, teto, est }; padrão: todas).
+export function buildTimelineSvg(T, { label, show = {} }) {
+  const showAllow = show.allow !== false;
+  const showTeto = show.teto !== false;
+  const showEst = show.est !== false;
   const n = T.days.length;
   const W = n * COL;
   const xOf = (i) => (i + 0.5) * COL;
@@ -36,7 +40,7 @@ export function buildTimelineSvg(T, { label }) {
   for (let v = sa.lo; v <= sa.hi + sa.step / 2; v += sa.step) ticksA.push(v);
 
   // ---- painel B: planejado × real ----
-  const maxB = Math.max(1, ...T.days.map((d) => Math.max(d.planMax, d.realSpent, d.est ?? 0, d.estRange ? d.estRange[1] : 0, d.teto ?? 0)));
+  const maxB = Math.max(1, ...T.days.map((d) => Math.max(d.planMax, d.realSpent, showEst ? (d.est ?? 0) : 0, showEst && d.estRange ? d.estRange[1] : 0, showTeto ? (d.teto ?? 0) : 0, showAllow ? (d.allow ?? 0) : 0)));
   const sb = axisScale(0, maxB);
   const yB = (v) => f1(B.top + B.h - (v / sb.hi) * B.h);
   const baseB = B.top + B.h;
@@ -100,17 +104,32 @@ export function buildTimelineSvg(T, { label }) {
     }
   });
 
-  // teto do planejamento (traço) e estimativa do dia (losango, com a faixa observada)
-  T.days.forEach((d, i) => {
-    const x = xOf(i);
-    if (d.teto !== null && d.teto > 0) g.push(`<line class="tl-teto" x1="${f1(x - bw / 2)}" x2="${f1(x + bw / 2)}" y1="${yB(d.teto)}" y2="${yB(d.teto)}"/>`);
-    if (d.est !== null) {
+  // LINHAS do gasto planejado por dia (ligam os dias): teto do plano (tracejada) e "pode gastar" pelo histórico (contínua, com o valor escrito)
+  const series = (key) => T.days.map((d, i) => ({ i, v: d[key] })).filter((p) => p.v !== null && p.v !== undefined);
+  if (showTeto) {
+    const p = series('teto');
+    if (p.length > 1) g.push(`<polyline class="tl-teto-line" points="${p.map((q) => `${xOf(q.i)},${yB(q.v)}`).join(' ')}"/>`);
+    p.forEach((q) => g.push(`<circle class="tl-teto-dot" cx="${xOf(q.i)}" cy="${yB(q.v)}" r="3"/>`));
+  }
+  if (showAllow) {
+    const p = series('allow');
+    if (p.length > 1) g.push(`<polyline class="tl-plan-line" points="${p.map((q) => `${xOf(q.i)},${yB(q.v)}`).join(' ')}"/>`);
+    p.forEach((q) => {
+      g.push(`<circle class="tl-plan-dot" cx="${xOf(q.i)}" cy="${yB(q.v)}" r="4.5"><title>Pode gastar</title></circle>`);
+      g.push(`<text class="tl-plan-lbl" x="${xOf(q.i)}" y="${f1(yB(q.v) - 9)}" text-anchor="middle">${label(q.v)}</text>`);
+    });
+  }
+  // estimativa do dia: o que vocês costumam gastar (losango, com a faixa observada; valor escrito abaixo)
+  if (showEst) {
+    T.days.forEach((d, i) => {
+      if (d.est === null) return;
+      const x = xOf(i);
       const y = yB(d.est);
       if (d.estRange) g.push(`<line class="tl-est-range" x1="${x}" x2="${x}" y1="${yB(d.estRange[1])}" y2="${yB(d.estRange[0])}"/>`);
-      g.push(`<text class="tl-est-lbl" x="${x}" y="${f1(y - 11)}" text-anchor="middle">${label(d.est)}</text>`);
-      g.push(`<path class="tl-est-dot" d="M${x},${f1(y - 6)} L${f1(x + 6)},${y} L${x},${f1(y + 6)} L${f1(x - 6)},${y} Z"><title>Estimativa do dia</title></path>`);
-    }
-  });
+      g.push(`<path class="tl-est-dot" d="M${x},${f1(y - 6)} L${f1(x + 6)},${y} L${x},${f1(y + 6)} L${f1(x - 6)},${y} Z"><title>Costuma gastar</title></path>`);
+      if (y + 19 <= baseB - 2) g.push(`<text class="tl-est-lbl" x="${x}" y="${f1(y + 19)}" text-anchor="middle">${label(d.est)}</text>`); // sem espaço: o valor fica no quadro e no painel do dia
+    });
+  }
 
   // ícones (até 2; se houver mais, 1 + "+N") e rótulos de dia
   T.days.forEach((d, i) => {

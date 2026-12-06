@@ -88,10 +88,11 @@ const norm = (s) => s.replace(/\s/g, ' ');
   const count = (cls) => (svgHtml.match(new RegExp(`class="${cls}"`, 'g')) || []).length;
   assert.equal(count('tl-est-dot'), 4);       // um losango por dia futuro
   assert.equal(count('tl-est-range'), 1);     // faixa só no tipo com 2+ dias (compras)
-  assert.equal(count('tl-teto'), 4);          // teto do plano (o plano foi aberto, então está salvo)
+  assert.equal(count('tl-teto-dot'), 4);     // teto do plano: um ponto por dia futuro (sempre, mesmo sem abrir o planejamento)
+  assert.ok(svgHtml.includes('<polyline class="tl-teto-line"'));
   assert.ok(svgHtml.includes('class="tl-est"')); // linha do saldo no ritmo estimado
   const legend = norm(await page.locator('#tlCard .tl-legend').innerText());
-  assert.match(legend, /Estimativa do dia/); assert.match(legend, /Saldo no ritmo estimado/); assert.match(legend, /Teto do plano/);
+  assert.match(legend, /Costuma gastar/); assert.match(legend, /Saldo no ritmo estimado/); assert.match(legend, /Teto do plano/); assert.match(legend, /Gasto planejado \(pode gastar\)/);
   const tomorrow = await page.evaluate(() => { const t = document.querySelector('.tl-today'); const x1 = Number(t.getAttribute('x1'));
     return [...document.querySelectorAll('#tlCard .tl-hit')].findIndex((r) => Math.abs(Number(r.getAttribute('x')) + 20 - x1) < 1) + 1; });
   await page.locator('#tlCard .tl-hit').nth(tomorrow).click({ force: true });
@@ -100,8 +101,17 @@ const norm = (s) => s.replace(/\s/g, ' ');
   assert.match(dayTxt, /Pode gastar \(pelo histórico\)\s*US\$ 322,88/);
   assert.match(dayTxt, /Teto do planejamento/);
   assert.match(dayTxt, /Saldo no ritmo estimado \(fim do dia\)\s*US\$ 470,00/);   // 870 - 400
+  // LINHA do gasto planejado (pode gastar) ligando os dias, com os valores escritos
+  assert.ok(svgHtml.includes('<polyline class="tl-plan-line"')); assert.equal(count('tl-plan-dot'), 4);
+  assert.deepEqual([...svgHtml.matchAll(/class="tl-plan-lbl"[^>]*>([^<]+)</g)].map((m) => m[1]), ['322,9', '125,1', '167,5', '167,5']);
+  // ligar/desligar as séries do gráfico por dia
+  await page.click('[data-tl=allow]');
+  assert.ok(!(await page.locator('#tlCard svg.tl-svg').innerHTML()).includes('tl-plan-line'));
+  assert.equal(await page.locator('[data-tl=allow]').getAttribute('aria-pressed'), 'false');
+  await page.click('[data-tl=allow]');
+  assert.ok((await page.locator('#tlCard svg.tl-svg').innerHTML()).includes('<polyline class="tl-plan-line"'));
   const lbl = [...svgHtml.matchAll(/class="tl-est-lbl"[^>]*>([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(lbl, ['400', '155', '207,5', '207,5']);            // os números aparecem escritos no gráfico
+  assert.ok(lbl.length <= 4 && lbl.every((v) => ['400', '155', '207,5'].includes(v)));   // o valor do losango só é escrito quando há espaço; o da linha azul (planejado) sempre            // os números aparecem escritos no gráfico
   /* quadro "Quanto posso gastar" logo abaixo do gráfico: saldo 870,00; reserva 10% -> 783,00 repartidos pelo histórico */
   const card = norm(await page.locator('#app .card', { hasText: 'Quanto posso gastar nos próximos dias' }).innerText());
   assert.match(card, /Disponível \(saldo − reserva de 10%\)\s*US\$ 783,00/);

@@ -265,3 +265,17 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .ar-cats { color: var(--muted); font-size: 13px; margin-top: 6px; } .ar-cats strong { color: var(--text); }
 .cmp { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
 .cmp span:not(:first-child), .cmp b { text-align: right; } .cmp-h { color: var(--muted); font-size: 12px; border-top: 0; }
+
+:root { --planline: #175cd3; }
+@media (prefers-color-scheme: dark) { :root { --planline: #84caff; } }
+.tl-plan-line { fill: none; stroke: var(--planline); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tl-plan-dot { fill: var(--planline); stroke: var(--card); stroke-width: 2; }
+.tl-plan-lbl { fill: var(--planline); font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.tl-teto-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 4; opacity: .7; stroke-linejoin: round; }
+.tl-teto-dot { fill: var(--card); stroke: var(--text); stroke-width: 1.5; opacity: .85; }
+.sw.plan-line { border-top: 3px solid var(--planline); }
+.tl-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; }
+.chip.sm { min-height: 38px; padding: 0 12px; font-size: 14px; }
+.tl-anim .tl-plan-line, .tl-anim .tl-teto-line { animation: tl-fade 1s ease-out 1.2s both; }
+.tl-anim .tl-plan-dot, .tl-anim .tl-plan-lbl, .tl-anim .tl-teto-dot { animation: tl-fade .8s ease-out 1.3s both; }
+@media (prefers-reduced-motion: reduce) { .tl-anim .tl-plan-line, .tl-anim .tl-teto-line, .tl-anim .tl-plan-dot, .tl-anim .tl-plan-lbl, .tl-anim .tl-teto-dot { animation: none; } }
