@@ -237,3 +237,17 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .pd-total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; } .pd-total span { color: var(--text); font-weight: 600; } .pd-total b { font-size: 19px; }
 .pd-w { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; color: var(--muted); }
 .pd-w strong { color: var(--text); }
+
+:root { --est: #6938ef; }
+@media (prefers-color-scheme: dark) { :root { --est: #a48afb; } }
+.tl-est { fill: none; stroke: var(--est); stroke-width: 2.4; stroke-dasharray: 2 5; stroke-linecap: round; stroke-linejoin: round; }
+.tl-est-dot { fill: var(--est); stroke: var(--card); stroke-width: 1.5; }
+.tl-est-range { stroke: var(--est); stroke-width: 2; opacity: .55; stroke-linecap: round; }
+.tl-teto { stroke: var(--text); stroke-width: 2; stroke-dasharray: 4 3; opacity: .75; }
+.sw.est-dot { height: 10px; width: 10px; border: 0; background: var(--est); transform: rotate(45deg); border-radius: 2px; }
+.sw.est-line { border-top: 3px dotted var(--est); }
+.sw.teto { border-top: 3px dashed var(--text); opacity: .75; }
+.est-c { color: var(--est); }
+.tl-anim .tl-est { animation: tl-fade 1s ease-out 1.2s both; }
+.tl-anim .tl-est-dot, .tl-anim .tl-est-range, .tl-anim .tl-teto { animation: tl-fade .8s ease-out 1.3s both; }
+@media (prefers-reduced-motion: reduce) { .tl-anim .tl-est, .tl-anim .tl-est-dot, .tl-anim .tl-est-range, .tl-anim .tl-teto { animation: none; } }

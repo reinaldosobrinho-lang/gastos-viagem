@@ -1,6 +1,6 @@
 // Service worker: app shell em cache (funciona offline). Dados ficam no IndexedDB e nunca são tocados aqui.
 // A cada nova versão do app: aumente VERSION aqui e em js/version.js.
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const CACHE = `gastos-viagem-${VERSION}`;
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',

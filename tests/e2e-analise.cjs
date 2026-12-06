@@ -78,6 +78,26 @@ const norm = (s) => s.replace(/\s/g, ' ');
   assert.match(t, /Dias analisados\s*4/); assert.match(t, /Total gasto nesses dias\s*US\$ 830,00/);   // hoje continua fora
   assert.match(t, /Faltariam\s*US\$ 100,00/); assert.match(t, /saldo não chega até o fim/);          // 870 - 970
   await page.click('[data-act=plan-from-insights]'); await page.waitForSelector('#planRoot .pday');
+
+  /* gráfico: estimativa do dia, faixa, teto do plano e saldo no ritmo estimado */
+  await page.click('#sheet [data-close]');
+  await page.click('[data-tab=crono]'); await page.waitForSelector('#tlCard svg.tl-svg');
+  const svgHtml = await page.locator('#tlCard svg.tl-svg').innerHTML();
+  const count = (cls) => (svgHtml.match(new RegExp(`class="${cls}"`, 'g')) || []).length;
+  assert.equal(count('tl-est-dot'), 4);       // um losango por dia futuro
+  assert.equal(count('tl-est-range'), 1);     // faixa só no tipo com 2+ dias (compras)
+  assert.equal(count('tl-teto'), 4);          // teto do plano (o plano foi aberto, então está salvo)
+  assert.ok(svgHtml.includes('class="tl-est"')); // linha do saldo no ritmo estimado
+  const legend = norm(await page.locator('#tlCard .tl-legend').innerText());
+  assert.match(legend, /Estimativa do dia/); assert.match(legend, /Saldo no ritmo estimado/); assert.match(legend, /Teto do plano/);
+  const tomorrow = await page.evaluate(() => { const t = document.querySelector('.tl-today'); const x1 = Number(t.getAttribute('x1'));
+    return [...document.querySelectorAll('#tlCard .tl-hit')].findIndex((r) => Math.abs(Number(r.getAttribute('x')) + 20 - x1) < 1) + 1; });
+  await page.locator('#tlCard .tl-hit').nth(tomorrow).click({ force: true });
+  const dayTxt = norm(await page.locator('#tlDay').innerText());
+  assert.match(dayTxt, /Estimativa de gasto \(ritmo atual\)\s*US\$ 400,00/);
+  assert.match(dayTxt, /Teto do planejamento/);
+  assert.match(dayTxt, /Saldo no ritmo estimado \(fim do dia\)\s*US\$ 470,00/);   // 870 - 400
+  await page.waitForTimeout(2800); await shot('a2-grafico');
   console.log('erros de console/página:', errors.length ? errors : 'nenhum');
   assert.equal(errors.length, 0);
   console.log('E2E ANALISE OK');

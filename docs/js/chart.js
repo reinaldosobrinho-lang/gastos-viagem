@@ -29,14 +29,14 @@ export function buildTimelineSvg(T, { label }) {
 
   // ---- painel A: saldo ----
   const vals = [0];
-  for (const d of T.days) for (const v of [d.balReal, d.projMin, d.projMax]) if (v !== null) vals.push(v);
+  for (const d of T.days) for (const v of [d.balReal, d.projMin, d.projMax, d.estBal]) if (v !== null) vals.push(v);
   const sa = axisScale(Math.min(...vals), Math.max(...vals));
   const yA = (v) => f1(A.top + ((sa.hi - v) / (sa.hi - sa.lo)) * A.h);
   const ticksA = [];
   for (let v = sa.lo; v <= sa.hi + sa.step / 2; v += sa.step) ticksA.push(v);
 
   // ---- painel B: planejado × real ----
-  const maxB = Math.max(1, ...T.days.map((d) => Math.max(d.planMax, d.realSpent)));
+  const maxB = Math.max(1, ...T.days.map((d) => Math.max(d.planMax, d.realSpent, d.est ?? 0, d.estRange ? d.estRange[1] : 0, d.teto ?? 0)));
   const sb = axisScale(0, maxB);
   const yB = (v) => f1(B.top + B.h - (v / sb.hi) * B.h);
   const baseB = B.top + B.h;
@@ -60,6 +60,10 @@ export function buildTimelineSvg(T, { label }) {
     g.push(`<polyline class="tl-best" points="${up.join(' ')}"/>`);
     g.push(`<polyline class="tl-worst" points="${proj.map((p) => `${xOf(p.i)},${yA(p.max)}`).join(' ')}"/>`);
   }
+
+  // saldo se cada dia futuro gastar a estimativa (ritmo atual)
+  const estPts = T.days.map((d, i) => ({ i, v: d.estBal })).filter((p) => p.v !== null);
+  if (estPts.length > 1) g.push(`<polyline class="tl-est" points="${estPts.map((p) => `${xOf(p.i)},${yA(p.v)}`).join(' ')}"/>`);
 
   // saldo real (sólido) com área
   const real = T.days.map((d, i) => ({ i, v: d.balReal })).filter((p) => p.v !== null);
@@ -93,6 +97,17 @@ export function buildTimelineSvg(T, { label }) {
     if (d.realSpent > 0) {
       const over = d.planMax > 0 && d.realSpent > d.planMax;
       g.push(`<rect class="tl-bar ${over ? 'tl-over' : 'tl-real'}" ${style} x="${f1(x - bw * 0.3)}" y="${yB(d.realSpent)}" width="${f1(bw * 0.6)}" height="${f1(baseB - yB(d.realSpent))}" rx="3"/>`);
+    }
+  });
+
+  // teto do planejamento (traço) e estimativa do dia (losango, com a faixa observada)
+  T.days.forEach((d, i) => {
+    const x = xOf(i);
+    if (d.teto !== null && d.teto > 0) g.push(`<line class="tl-teto" x1="${f1(x - bw / 2)}" x2="${f1(x + bw / 2)}" y1="${yB(d.teto)}" y2="${yB(d.teto)}"/>`);
+    if (d.est !== null) {
+      const y = yB(d.est);
+      if (d.estRange) g.push(`<line class="tl-est-range" x1="${x}" x2="${x}" y1="${yB(d.estRange[1])}" y2="${yB(d.estRange[0])}"/>`);
+      g.push(`<path class="tl-est-dot" d="M${x},${f1(y - 6)} L${f1(x + 6)},${y} L${x},${f1(y + 6)} L${f1(x - 6)},${y} Z"><title>Estimativa do dia</title></path>`);
     }
   });
 

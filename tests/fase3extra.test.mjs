@@ -123,3 +123,37 @@ test('importação: erro em qualquer item cancela tudo (nada parcial)', () => {
   const r = parseScheduleImport(file([{ date: '2026-12-05', title: 'ok' }, { date: 'xx', title: 'ruim' }]), { people, uid, now: NOW });
   assert.equal(r.ok, false); assert.equal(r.activities, undefined);
 });
+
+/* ---------- estimativa e teto no gráfico ---------- */
+test('linha do tempo: estimativa por dia, teto e saldo no ritmo estimado (hoje é a âncora)', () => {
+  const tr = { name: 'T', start: '2026-10-01', end: '2026-10-05', currency: 'USD' };
+  const today = '2026-10-03';
+  const F = computeForecast({ trip: tr, people, activities: [], expenses: [], today, balance: 100000 });
+  const estimates = [
+    { date: '2026-10-04', type: 'park', est: 40000, range: [30000, 50000], basis: 2, fallback: false },
+    { date: '2026-10-05', type: 'none', est: 20000, range: null, basis: 0, fallback: true },
+  ];
+  const T = timelineData({ entries: [{ id: 'e', date: '2026-10-01', cents: 100000 }], expenses: [], activities: [], forecast: F, today, estimates, teto: { '2026-10-04': 45000 }, balanceNow: 100000 });
+  const d = Object.fromEntries(T.days.map((x) => [x.date, x]));
+  assert.equal(d['2026-10-02'].estBal, null);                           // dias passados: sem linha estimada
+  assert.equal(d['2026-10-03'].estBal, 100000);                         // hoje: âncora = saldo atual
+  assert.equal(d['2026-10-04'].estBal, 60000);                          // - 400,00
+  assert.equal(d['2026-10-05'].estBal, 40000);                          // - 200,00
+  assert.deepEqual([d['2026-10-04'].est, d['2026-10-04'].estRange, d['2026-10-04'].teto], [40000, [30000, 50000], 45000]);
+  assert.deepEqual([d['2026-10-05'].estRange, d['2026-10-05'].teto], [null, null]);
+  assert.equal(d['2026-10-02'].est, null);
+  const svg = buildTimelineSvg(T, { label: String }).plot;
+  assert.equal((svg.match(/class="tl-est-dot"/g) || []).length, 2);
+  assert.equal((svg.match(/class="tl-est-range"/g) || []).length, 1);   // faixa só onde existe
+  assert.equal((svg.match(/class="tl-teto"/g) || []).length, 1);
+  assert.ok(svg.includes('class="tl-est"'));
+  assert.ok(!/NaN|undefined|Infinity/.test(svg));
+});
+test('linha do tempo: sem estimativas, nada de estimativa no gráfico (e nada quebra)', () => {
+  const tr = { name: 'T', start: '2026-10-01', end: '2026-10-05', currency: 'USD' };
+  const F = computeForecast({ trip: tr, people, activities: [], expenses: [], today: '2026-10-03', balance: 0 });
+  const T = timelineData({ entries: [], expenses: [], activities: [], forecast: F, today: '2026-10-03', estimates: [{ date: '2026-10-04', est: null, range: null }], balanceNow: 0 });
+  assert.ok(T.days.every((x) => x.est === null && x.estBal === null));
+  const svg = buildTimelineSvg(T, { label: String }).plot;
+  assert.ok(!svg.includes('tl-est') && !svg.includes('tl-teto'));
+});

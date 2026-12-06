@@ -401,6 +401,9 @@ function tlDayHtml(T, i) {
     ${d.balReal !== null ? `<div class="kv"><span>Saldo real (fim do dia)</span><b class="${projCls(d.balReal)}">${fmt(d.balReal)}</b></div>` : ''}
     ${d.projMin !== null ? `<div class="kv"><span>Saldo projetado (mín. / máx.)</span><b><span class="${projCls(d.projMin)}">${fmt(d.projMin)}</span> / <span class="${projCls(d.projMax)}">${fmt(d.projMax)}</span></b></div>` : ''}
     <div class="kv"><span>Planejado no dia</span><b>${d.planMax > 0 || d.planMin > 0 ? range(d.planMin, d.planMax) : '—'}</b></div>
+    ${d.est !== null ? `<div class="kv"><span>Estimativa de gasto (ritmo atual)</span><b class="est-c">${fmt(d.est)}</b></div>${d.estRange ? `<div class="hint" style="margin:0;text-align:right">dias parecidos: ${fmt(d.estRange[0])} a ${fmt(d.estRange[1])}</div>` : ''}` : ''}
+    ${d.teto !== null ? `<div class="kv"><span>Teto do planejamento</span><b>${fmt(d.teto)}</b></div>` : ''}
+    ${d.estBal !== null && d.date !== todayLocal() ? `<div class="kv"><span>Saldo no ritmo estimado (fim do dia)</span><b class="${projCls(d.estBal)}">${fmt(d.estBal)}</b></div>` : ''}
     <div class="kv"><span>Gasto real no dia</span><b class="${over ? 'neg' : ''}">${fmt(d.realSpent)}</b></div>
     ${over ? '<p class="hint neg">Gasto acima do máximo planejado para o dia.</p>' : ''}
     ${d.unpriced ? `<p class="hint">${d.unpriced} atividade${d.unpriced === 1 ? '' : 's'} sem valor previsto.</p>` : ''}
@@ -412,8 +415,15 @@ function initTimeline(F) {
   clearInterval(tlTimer);
   const card = $('tlCard');
   if (!card) return;
-  const T = timelineData({ entries: S.entries, expenses: S.expenses, activities: S.activities, forecast: F, today: todayLocal() });
+  const today0 = todayLocal();
+  const AN = analyzeSpending({ trip: S.trip, today: today0, expenses: S.expenses, activities: S.activities });
+  const EST = estimateDays({ trip: S.trip, today: today0, activities: S.activities, analysis: AN });
+  const tetoMap = S.plan ? Object.fromEntries(planData().P.days.map((x) => [x.date, x.total])) : {};
+  const T = timelineData({ entries: S.entries, expenses: S.expenses, activities: S.activities, forecast: F, today: today0,
+    estimates: AN.daysCount > 0 ? EST : [], teto: tetoMap, balanceNow: F.trip.balance });
   if (!T.days.length) return;
+  const hasEst = T.days.some((x) => x.est !== null);
+  const hasTeto = T.days.some((x) => x.teto !== null);
   const digits = minorDigits(S.trip.currency);
   const nf = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
   const label = (v) => nf.format(v / 10 ** digits);
@@ -422,7 +432,7 @@ function initTimeline(F) {
   card.innerHTML = `<div class="tl-head"><h2>Linha do tempo</h2><button class="link" data-act="tl-play">▶ Reproduzir</button></div>
     <div class="tl-legend"><span class="lg"><i class="sw real-line"></i>Saldo real</span>
       <span class="lg"><i class="sw best"></i>Se gastar o mínimo</span><span class="lg"><i class="sw worst"></i>Se gastar o máximo</span>
-      <span class="lg"><i class="sw plan"></i>Planejado (mín. a máx.)</span><span class="lg"><i class="sw real-bar"></i>Gasto real</span></div>
+      <span class="lg"><i class="sw plan"></i>Planejado (mín. a máx.)</span><span class="lg"><i class="sw real-bar"></i>Gasto real</span>${hasEst ? '<span class="lg"><i class="sw est-dot"></i>Estimativa do dia</span><span class="lg"><i class="sw est-line"></i>Saldo no ritmo estimado</span>' : ''}${hasTeto ? '<span class="lg"><i class="sw teto"></i>Teto do plano</span>' : ''}</div>
     <div class="tl-wrap"><div class="tl-axis">${ch.axis}</div><div class="tl-scroll ${anim()}" id="tlScroll">${ch.plot}</div></div>
     <p class="hint">Toque em um dia para ver os detalhes e fazer ajustes. Ponto marrom = atividade sem valor previsto.</p>
     <div id="tlDay" class="tl-day"></div>`;
