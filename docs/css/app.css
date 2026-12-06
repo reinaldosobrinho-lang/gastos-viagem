@@ -251,3 +251,13 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .tl-anim .tl-est { animation: tl-fade 1s ease-out 1.2s both; }
 .tl-anim .tl-est-dot, .tl-anim .tl-est-range, .tl-anim .tl-teto { animation: tl-fade .8s ease-out 1.3s both; }
 @media (prefers-reduced-motion: reduce) { .tl-anim .tl-est, .tl-anim .tl-est-dot, .tl-anim .tl-est-range, .tl-anim .tl-teto { animation: none; } }
+
+.tl-est-lbl { fill: var(--est); font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.arow { border-top: 1px solid var(--line); padding: 10px 0 8px; }
+.ar-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ar-top span { color: var(--muted); font-size: 14px; white-space: nowrap; }
+.ar-ev { color: var(--muted); font-size: 13px; margin: 2px 0; }
+.ar-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.ar-nums span { display: block; color: var(--muted); font-size: 12px; } .ar-nums b { font-size: 17px; }
+.ar-main { background: var(--accent-soft); border-radius: 12px; padding: 6px 10px; }
+.ar-main b { font-size: 21px; color: var(--est); }

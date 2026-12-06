@@ -7,7 +7,7 @@ const WEEKDAY = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 
 // estimates: saída de estimateDays (estimativa por dia futuro); teto: { data: teto do planejamento }; balanceNow: saldo atual.
 // estBal = saldo se cada dia futuro gastar a estimativa (hoje é a âncora, pois ainda está em andamento).
-export function timelineData({ entries, expenses, activities, forecast, today, estimates = [], teto = {}, balanceNow = null }) {
+export function timelineData({ entries, expenses, activities, forecast, today, estimates = [], teto = {}, allow = {}, balanceNow = null }) {
   const byId = new Map(activities.map((a) => [a.id, a]));
   const estBy = new Map(estimates.map((e) => [e.date, e]));
   const haveEst = balanceNow !== null && estimates.some((e) => e.est !== null);
@@ -28,7 +28,7 @@ export function timelineData({ entries, expenses, activities, forecast, today, e
       else if (d.date > today) { run -= e?.est ?? 0; estBal = run; }
     }
     return {
-      est: e?.est ?? null, estRange: e?.range ?? null, estBal, teto: teto[d.date] ?? null,
+      est: e?.est ?? null, estRange: e?.range ?? null, estBal, teto: teto[d.date] ?? null, allow: allow[d.date] ?? null,
       date: d.date, dayNum: dd, month: m, weekday: WEEKDAY[new Date(y, m - 1, dd).getDay()],
       balReal, projMin: d.projMin, projMax: d.projMax, realSpent: d.realSpent,
       planMin: sum(priced.map((a) => a.min)), planMax: sum(priced.map((a) => a.max)),

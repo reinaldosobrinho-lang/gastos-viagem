@@ -107,6 +107,7 @@ export function buildTimelineSvg(T, { label }) {
     if (d.est !== null) {
       const y = yB(d.est);
       if (d.estRange) g.push(`<line class="tl-est-range" x1="${x}" x2="${x}" y1="${yB(d.estRange[1])}" y2="${yB(d.estRange[0])}"/>`);
+      g.push(`<text class="tl-est-lbl" x="${x}" y="${f1(y - 11)}" text-anchor="middle">${label(d.est)}</text>`);
       g.push(`<path class="tl-est-dot" d="M${x},${f1(y - 6)} L${f1(x + 6)},${y} L${x},${f1(y + 6)} L${f1(x - 6)},${y} Z"><title>Estimativa do dia</title></path>`);
     }
   });

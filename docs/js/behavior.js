@@ -10,6 +10,7 @@ import { addDays, diffDays } from './dates.js';
 import { sum } from './money.js';
 import { suggestIcon } from './icons.js';
 import { roundDivHalfUp } from './tip.js';
+import { allocate } from './receipt.js';
 
 export const DAY_TYPES = [
   { id: 'park', label: 'Parque', icon: '🎢' }, { id: 'shopping', label: 'Compras', icon: '🛍️' }, { id: 'game', label: 'Jogo ou evento', icon: '🏟️' },
@@ -85,6 +86,23 @@ export function estimateDays({ trip, today, activities, analysis }) {
     out.push({ date: d, type, est, range, basis, fallback });
   }
   return out;
+}
+
+/**
+ * Quanto PODE gastar em cada dia, pelo histórico: o saldo (menos a reserva) é repartido pelos dias na
+ * proporção da estimativa de cada um. Soma sempre igual ao disponível, no centavo.
+ * ratio = disponível / soma das estimativas (abaixo de 1: no ritmo atual o saldo não chega até o fim).
+ * Retorna null se não há estimativa (sem histórico).
+ */
+export function allowances({ estimates, balance, reservePct }) {
+  const rows = estimates.filter((e) => e.est !== null);
+  if (!rows.length) return null;
+  const sumEst = sum(rows.map((e) => e.est));
+  if (sumEst === 0) return null;
+  const reserve = balance > 0 ? roundDivHalfUp(balance * reservePct, 100) : 0;
+  const available = Math.max(balance - reserve, 0);
+  const shares = allocate(available, rows.map((e) => e.est));
+  return { reserve, available, sumEst, ratio: available / sumEst, byDate: Object.fromEntries(rows.map((e, i) => [e.date, shares[i]])) };
 }
 
 export const projectionTotal = (estimates) => sum(estimates.map((e) => e.est ?? 0));

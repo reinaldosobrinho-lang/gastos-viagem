@@ -62,9 +62,11 @@ const norm = (s) => s.replace(/\s/g, ' ');
   assert.match(t, /Parque\s*1 dia\s*Média por dia\s*US\$ 400,00\s*Só 1 dia/);
   assert.match(t, /Passeios e ingressos 88%/);                                      // 350 de 400 no dia de parque
   assert.match(t, /gastaram 88% do valor médio previsto \(US\$ 350,00 de US\$ 400,00\)/);
-  assert.match(t, /base: 1 dia parecido[\s\S]*Estimativa\s*US\$ 400,00/);          // parque (1 dia: sem faixa)
-  assert.match(t, /base: 2 dias parecidos[\s\S]*Estimativa\s*US\$ 155,00\s*Faixa observada\s*US\$ 60,00 a US\$ 250,00/);
-  assert.match(t, /sem dia parecido: usei a média geral[\s\S]*Estimativa\s*US\$ 207,50/);
+  assert.match(t, /base: 1 dia parecido[\s\S]*Costuma gastar \(estimativa\)\s*US\$ 400,00/);          // parque (1 dia: sem faixa)
+  assert.match(t, /base: 2 dias parecidos[\s\S]*Costuma gastar \(estimativa\)\s*US\$ 155,00\s*Faixa observada\s*US\$ 60,00 a US\$ 250,00/);
+  assert.match(t, /sem dia parecido: usei a média geral[\s\S]*Costuma gastar \(estimativa\)\s*US\$ 207,50/);
+  // saldo 3.170,00 - reserva 10% = 2.853,00 repartidos na proporção 400 : 155 : 207,50 : 207,50
+  assert.match(t, /Parque · base: 1 dia parecido\s*Pode gastar US\$ 1\.176,49/);
   // 400 + 155 + 207,50 + 207,50 = 970,00 ; saldo 5000 - 1830 = 3170 -> 2.200,00
   assert.match(t, /Estimativa dos 4 dias que faltam\s*US\$ 970,00/); assert.match(t, /Saldo ao fim da viagem\s*US\$ 2\.200,00/);
   assert.match(t, /Teto do planejamento/);
@@ -94,10 +96,29 @@ const norm = (s) => s.replace(/\s/g, ' ');
     return [...document.querySelectorAll('#tlCard .tl-hit')].findIndex((r) => Math.abs(Number(r.getAttribute('x')) + 20 - x1) < 1) + 1; });
   await page.locator('#tlCard .tl-hit').nth(tomorrow).click({ force: true });
   const dayTxt = norm(await page.locator('#tlDay').innerText());
-  assert.match(dayTxt, /Estimativa de gasto \(ritmo atual\)\s*US\$ 400,00/);
+  assert.match(dayTxt, /Costuma gastar \(estimativa\)\s*US\$ 400,00/);
+  assert.match(dayTxt, /Pode gastar \(pelo histórico\)\s*US\$ 322,88/);
   assert.match(dayTxt, /Teto do planejamento/);
   assert.match(dayTxt, /Saldo no ritmo estimado \(fim do dia\)\s*US\$ 470,00/);   // 870 - 400
-  await page.waitForTimeout(2800); await shot('a2-grafico');
+  const lbl = [...svgHtml.matchAll(/class="tl-est-lbl"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(lbl, ['400', '155', '207,5', '207,5']);            // os números aparecem escritos no gráfico
+  /* quadro "Quanto posso gastar" logo abaixo do gráfico: saldo 870,00; reserva 10% -> 783,00 repartidos pelo histórico */
+  const card = norm(await page.locator('#app .card', { hasText: 'Quanto posso gastar nos próximos dias' }).innerText());
+  assert.match(card, /Disponível \(saldo − reserva de 10%\)\s*US\$ 783,00/);
+  assert.match(card, /Costumam gastar nos 4 dias\s*US\$ 970,00/);
+  assert.match(card, /No ritmo atual o saldo não chega até o fim[\s\S]*cerca de 81%/);
+  assert.match(card, /Parque 2[\s\S]*Costuma gastar\s*US\$ 400,00\s*Pode gastar\s*US\$ 322,88/);
+  assert.match(card, /Costuma gastar\s*US\$ 155,00\s*Pode gastar\s*US\$ 125,12/);
+  assert.match(card, /Costuma gastar\s*US\$ 207,50\s*Pode gastar\s*US\$ 167,50/);
+  assert.match(card, /Sem dia parecido ainda: usei a média geral/);
+  const vals = [...card.matchAll(/Pode gastar\s*US\$ ([\d.]+),(\d\d)/g)].map((m) => Number(m[1].replace('.', '')) * 100 + Number(m[2]));
+  assert.equal(vals.length, 4); assert.equal(vals.reduce((a, b) => a + b, 0), 78300);   // a soma é exatamente o disponível
+  await page.click('[data-tab=painel]'); const pn = norm(await page.locator('#app').innerText());   // Painel inicial: próximo dia
+  assert.match(pn, /Quanto posso gastar[\s\S]*Pode gastar\s*US\$ 322,88[\s\S]*Costuma gastar\s*US\$ 400,00/);
+  await page.click('[data-tab=crono]'); await page.waitForSelector('#tlCard svg.tl-svg'); await page.waitForTimeout(2800);
+  await page.locator('#app .card', { hasText: 'Quanto posso gastar nos próximos dias' }).scrollIntoViewIfNeeded();
+  await shot('a3-quanto-posso-gastar');
+  await page.locator('#tlCard').scrollIntoViewIfNeeded(); await shot('a2-grafico');
   console.log('erros de console/página:', errors.length ? errors : 'nenhum');
   assert.equal(errors.length, 0);
   console.log('E2E ANALISE OK');

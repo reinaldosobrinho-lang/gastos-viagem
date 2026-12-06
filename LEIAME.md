@@ -57,6 +57,7 @@ O plano se recalcula sozinho a cada gasto lançado e aparece também nos cards d
 Cronograma > **📈 Analisar meus gastos e estimar**. Tudo é calculado no aparelho, com o que foi lançado; nada é enviado.
 Cada dia já encerrado recebe um **tipo** (parque, compras, jogo/evento, passeio, viagem, descanso, sem atividade) pelas atividades do cronograma. O app mostra a média, o menor e o maior dia de cada tipo e em que categorias o dinheiro vai, e **estima cada dia futuro pela média dos dias parecidos** (sem dia parecido, usa a média geral). Compara a estimativa com o teto do planejamento e projeta o saldo ao fim da viagem. Hospedagem não entra na média. A faixa só aparece com 2 ou mais dias do tipo.
 Para a estimativa ser útil, lance os gastos de cada dia e mantenha as atividades do cronograma.
+**Quanto posso gastar:** logo abaixo do gráfico (e no Painel, para o próximo dia) o app mostra, para cada dia futuro, o evento, quanto vocês **costumam gastar** e quanto **podem gastar**: o saldo menos a reserva, dividido entre os dias na proporção do histórico de cada tipo de dia. Os valores somam exatamente o disponível.
 A estimativa também aparece na **linha do tempo**: um losango roxo por dia futuro (com a faixa observada, quando houver), um traço do **teto do plano** e uma linha pontilhada do **saldo no ritmo estimado**. Ao tocar num dia, o painel mostra a estimativa, o teto e o saldo previsto.
 
 ## Backup

@@ -14,7 +14,7 @@ import { computeReceipt, findDuplicates } from './receipt.js';
 import { compressImage } from './image.js';
 import { tipOptions, normalizePcts, DEFAULT_TIP_PCTS } from './tip.js';
 import { computePlan, normalizePlan, defaultPlan, SCENARIOS, WEIGHT_LABELS, MAX_RESERVE_PCT } from './plan.js';
-import { analyzeSpending, estimateDays, projectionTotal, DAY_TYPES, typeLabel, typeIcon } from './behavior.js';
+import { analyzeSpending, estimateDays, projectionTotal, allowances, DAY_TYPES, typeLabel, typeIcon } from './behavior.js';
 import { dashboard } from './calc.js';
 import { buildBackup, validateBackup } from './backup.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
@@ -128,6 +128,18 @@ function renderPainel() {
       <div class="kv"><span>Saldo projetado (máximo)</span><b class="${F.trip.projMax < 0 ? 'neg' : ''}">${fmt(F.trip.projMax)}</b></div>
       <button class="btn" data-act="goto" data-view="crono">Ver cronograma</button></div>`;
   }
+  let histCard = '';
+  {
+    const ins = getInsights();
+    const nx = ins.E[0];
+    if (ins.allow && nx && ins.allow.byDate[nx.date] !== undefined) {
+      histCard = `<div class="card"><h2>Quanto posso gastar</h2>
+        <div class="kv"><span>${nx.date === ins.today ? 'Hoje' : `${formatDateLong(nx.date)} (${formatDateBR(nx.date)})`} · ${esc(typeIcon(nx.type))} ${esc(typeLabel(nx.type))}</span><span></span></div>
+        <div class="kv pd-total"><span>Pode gastar</span><b class="est-c">${fmt(ins.allow.byDate[nx.date])}</b></div>
+        <div class="kv"><span>Costuma gastar</span><b>${fmt(nx.est)}</b></div>
+        <button class="btn" data-act="goto" data-view="crono">Ver todos os próximos dias</button></div>`;
+    }
+  }
   let planCard = '';
   if (S.plan) {
     const { today: td, P } = planData();
@@ -152,7 +164,7 @@ function renderPainel() {
       ${D.perPerson.map((p) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(p.name)}</span><strong>${fmt(p.cents)}</strong></div>
         <div class="bar"><i style="width:${Math.round((p.cents / maxP) * 100)}%"></i></div></div>`).join('')}
       <p class="hint">Soma das partes de cada gasto atribuídas à pessoa.</p></div>
-    ${forecastCard}${planCard}
+    ${forecastCard}${histCard}${planCard}
     <button class="btn primary" data-act="new-expense">+ Novo gasto</button>`;
 }
 
@@ -285,6 +297,52 @@ async function openPlanSheet() {
   draw();
 }
 
+/* ---------- Quanto posso gastar (pelo histórico) ---------- */
+let allowAll = false;
+function getInsights() {
+  const today = todayLocal();
+  const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today });
+  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities });
+  const E = estimateDays({ trip: S.trip, today, activities: S.activities, analysis: A });
+  const allow = A.daysCount > 0 ? allowances({ estimates: E, balance: D.balance, reservePct: getPlan().reservePct }) : null;
+  return { today, D, A, E, allow };
+}
+
+function eventsOf(date) {
+  const t = S.activities.filter((a) => a.date === date && a.status !== 'cancelled').map((a) => `${iconOf(a)} ${a.title}`);
+  return t.length > 2 ? `${t.slice(0, 2).join(' · ')} · +${t.length - 2}` : t.join(' · ');
+}
+
+function allowanceCardHtml(ins) {
+  const { A, E, allow } = ins;
+  if (!E.length) return '';
+  if (!allow) {
+    return `<div class="card"><h2>Quanto posso gastar nos próximos dias</h2>
+      <p class="hint" style="margin:0">Ainda não há histórico para calcular. Lance os gastos dos dias que já passaram: o app aprende quanto vocês costumam gastar em cada tipo de dia (parque, compras, jogo, descanso…) e mostra aqui o valor de cada dia futuro.</p></div>`;
+  }
+  const pct = Math.round(allow.ratio * 100);
+  const msg = allow.ratio < 1
+    ? `<p class="hint neg" style="margin:6px 0 0"><strong>No ritmo atual o saldo não chega até o fim.</strong> Para fechar a viagem, gastem cerca de <strong>${pct}%</strong> do que costumam.</p>`
+    : `<p class="hint pos" style="margin:6px 0 0">Há folga: o saldo permite gastar até cerca de <strong>${pct}%</strong> do que costumam.</p>`;
+  const shown = allowAll ? E : E.slice(0, 7);
+  const rows = shown.map((e) => {
+    const v = allow.byDate[e.date];
+    return `<div class="arow"><div class="ar-top"><strong>${esc(formatDateLong(e.date))}</strong><span>${esc(typeIcon(e.type))} ${esc(typeLabel(e.type))}</span></div>
+      ${eventsOf(e.date) ? `<div class="ar-ev">${esc(eventsOf(e.date))}</div>` : ''}
+      <div class="ar-nums"><div><span>Costuma gastar</span><b>${e.est === null ? '—' : fmt(e.est)}</b></div>
+        <div class="ar-main"><span>Pode gastar</span><b>${v === undefined ? '—' : fmt(v)}</b></div></div>
+      ${e.fallback ? '<div class="ar-ev">Sem dia parecido ainda: usei a média geral.</div>' : ''}</div>`;
+  }).join('');
+  return `<div class="card"><h2>Quanto posso gastar nos próximos dias</h2>
+    <div class="kv"><span>Disponível (saldo − reserva de ${getPlan().reservePct}%)</span><b>${fmt(allow.available)}</b></div>
+    <div class="kv"><span>Costumam gastar nos ${E.length} dia${E.length === 1 ? '' : 's'}</span><b>${fmt(allow.sumEst)}</b></div>
+    ${msg}
+    <p class="hint">Pelo seu histórico: o disponível é dividido entre os dias na proporção do que vocês costumam gastar em cada tipo de dia. Os valores somam exatamente o disponível.</p>
+    ${rows}
+    ${E.length > 7 ? `<button class="btn" data-act="allow-all">${allowAll ? 'Mostrar só os próximos 7 dias' : `Mostrar todos os ${E.length} dias`}</button>` : ''}
+    <button class="btn" data-act="insights">Ver a análise completa</button></div>`;
+}
+
 /* ---------- Análise do comportamento de gastos ---------- */
 function openInsightsSheet() {
   const today = todayLocal();
@@ -292,6 +350,7 @@ function openInsightsSheet() {
   const F = computeForecast({ trip: S.trip, people: S.people, activities: S.activities, expenses: S.expenses, today, balance: D.balance });
   const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities });
   const E = estimateDays({ trip: S.trip, today, activities: S.activities, analysis: A });
+  const allow = A.daysCount > 0 ? allowances({ estimates: E, balance: D.balance, reservePct: getPlan().reservePct }) : null;
   const PL = computePlan({ trip: S.trip, today, balance: D.balance, forecast: F, activities: S.activities, plan: getPlan() });
   const tetoBy = Object.fromEntries(PL.days.map((d) => [d.date, d.total]));
   const topCats = (cats) => Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -330,7 +389,8 @@ function openInsightsSheet() {
     const over = teto !== undefined && e.est !== null && e.est > teto;
     return `<div class="card pday"><div class="pd-head"><strong>${esc(formatDateLong(e.date))} · ${formatDateBR(e.date)}</strong><span aria-hidden="true">${esc(typeIcon(e.type))}</span></div>
       <p class="hint" style="margin:0 0 4px">${esc(typeLabel(e.type))} · ${e.fallback ? 'sem dia parecido: usei a média geral' : `base: ${e.basis} dia${e.basis === 1 ? '' : 's'} parecido${e.basis === 1 ? '' : 's'}`}</p>
-      <div class="kv pd-total"><span>Estimativa</span><b>${e.est === null ? '—' : fmt(e.est)}</b></div>
+      ${allow && allow.byDate[e.date] !== undefined ? `<div class="kv pd-total"><span>Pode gastar</span><b class="est-c">${fmt(allow.byDate[e.date])}</b></div>` : ''}
+      <div class="kv ${allow ? '' : 'pd-total'}"><span>Costuma gastar (estimativa)</span><b>${e.est === null ? '—' : fmt(e.est)}</b></div>
       ${e.range ? `<div class="kv"><span>Faixa observada</span><b>${fmt(e.range[0])} a ${fmt(e.range[1])}</b></div>` : ''}
       ${teto !== undefined ? `<div class="kv"><span>Teto do planejamento</span><b class="${over ? 'neg' : ''}">${fmt(teto)}</b></div>${over ? '<p class="hint neg" style="margin:0">A estimativa passa do teto deste dia.</p>' : ''}` : ''}</div>`;
   }).join('');
@@ -401,7 +461,8 @@ function tlDayHtml(T, i) {
     ${d.balReal !== null ? `<div class="kv"><span>Saldo real (fim do dia)</span><b class="${projCls(d.balReal)}">${fmt(d.balReal)}</b></div>` : ''}
     ${d.projMin !== null ? `<div class="kv"><span>Saldo projetado (mín. / máx.)</span><b><span class="${projCls(d.projMin)}">${fmt(d.projMin)}</span> / <span class="${projCls(d.projMax)}">${fmt(d.projMax)}</span></b></div>` : ''}
     <div class="kv"><span>Planejado no dia</span><b>${d.planMax > 0 || d.planMin > 0 ? range(d.planMin, d.planMax) : '—'}</b></div>
-    ${d.est !== null ? `<div class="kv"><span>Estimativa de gasto (ritmo atual)</span><b class="est-c">${fmt(d.est)}</b></div>${d.estRange ? `<div class="hint" style="margin:0;text-align:right">dias parecidos: ${fmt(d.estRange[0])} a ${fmt(d.estRange[1])}</div>` : ''}` : ''}
+    ${d.allow !== null ? `<div class="kv pd-total"><span>Pode gastar (pelo histórico)</span><b class="est-c">${fmt(d.allow)}</b></div>` : ''}
+    ${d.est !== null ? `<div class="kv"><span>Costuma gastar (estimativa)</span><b class="est-c">${fmt(d.est)}</b></div>${d.estRange ? `<div class="hint" style="margin:0;text-align:right">dias parecidos: ${fmt(d.estRange[0])} a ${fmt(d.estRange[1])}</div>` : ''}` : ''}
     ${d.teto !== null ? `<div class="kv"><span>Teto do planejamento</span><b>${fmt(d.teto)}</b></div>` : ''}
     ${d.estBal !== null && d.date !== todayLocal() ? `<div class="kv"><span>Saldo no ritmo estimado (fim do dia)</span><b class="${projCls(d.estBal)}">${fmt(d.estBal)}</b></div>` : ''}
     <div class="kv"><span>Gasto real no dia</span><b class="${over ? 'neg' : ''}">${fmt(d.realSpent)}</b></div>
@@ -415,12 +476,10 @@ function initTimeline(F) {
   clearInterval(tlTimer);
   const card = $('tlCard');
   if (!card) return;
-  const today0 = todayLocal();
-  const AN = analyzeSpending({ trip: S.trip, today: today0, expenses: S.expenses, activities: S.activities });
-  const EST = estimateDays({ trip: S.trip, today: today0, activities: S.activities, analysis: AN });
+  const ins = getInsights();
   const tetoMap = S.plan ? Object.fromEntries(planData().P.days.map((x) => [x.date, x.total])) : {};
-  const T = timelineData({ entries: S.entries, expenses: S.expenses, activities: S.activities, forecast: F, today: today0,
-    estimates: AN.daysCount > 0 ? EST : [], teto: tetoMap, balanceNow: F.trip.balance });
+  const T = timelineData({ entries: S.entries, expenses: S.expenses, activities: S.activities, forecast: F, today: ins.today,
+    estimates: ins.A.daysCount > 0 ? ins.E : [], teto: tetoMap, allow: ins.allow?.byDate ?? {}, balanceNow: F.trip.balance });
   if (!T.days.length) return;
   const hasEst = T.days.some((x) => x.est !== null);
   const hasTeto = T.days.some((x) => x.teto !== null);
@@ -492,6 +551,7 @@ function renderCronograma() {
   }
   parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button><button class="btn" data-act="insights">📈 Analisar meus gastos e estimar</button>');
   parts.push('<div class="card tl" id="tlCard"></div>');
+  parts.push(allowanceCardHtml(getInsights()));
   parts.push(`<div class="card"><h2>Viagem toda</h2>
     <div class="kv"><span>Saldo atual</span><b class="${projCls(t.balance)}">${fmt(t.balance)}</b></div>
     <div class="kv"><span>Gasto real</span><b>${fmt(t.real)}</b></div>
@@ -1545,6 +1605,7 @@ document.addEventListener('click', (ev) => {
   else if (act === 'tip-calc') openTipSheet();
   else if (act === 'plan') openPlanSheet();
   else if (act === 'insights') openInsightsSheet();
+  else if (act === 'allow-all') { allowAll = !allowAll; render(); }
   else if (act === 'plan-from-insights') { closeSheet(); openPlanSheet(); }
   else if (act === 'open-receipt') openReceiptSheet(el.dataset.id);
   else if (act === 'bulk-price') openBulkPriceSheet();

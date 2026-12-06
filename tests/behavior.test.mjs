@@ -72,3 +72,35 @@ test('arredondamento da média: meio centavo sobe', () => {
   const an = analyzeSpending({ trip, today: '2026-12-04', expenses: [X('a', '2026-12-02', 101), X('b', '2026-12-03', 100)], activities: [] });
   assert.equal(an.byType.none.mean, 101); // (101 + 100) / 2 = 100,5 -> 101
 });
+
+/* ---------- quanto pode gastar por dia, pelo histórico ---------- */
+import { allowances } from '../docs/js/behavior.js';
+const est4 = [{ date: '2026-12-07', est: 40000 }, { date: '2026-12-08', est: 15500 }, { date: '2026-12-09', est: 20750 }, { date: '2026-12-10', est: 20750 }];
+test('allowances: (saldo - reserva) repartido na proporção da estimativa, fechando no centavo', () => {
+  const r = allowances({ estimates: est4, balance: 87000, reservePct: 10 });
+  assert.equal(r.reserve, 8700); assert.equal(r.available, 78300); assert.equal(r.sumEst, 97000);
+  assert.deepEqual(Object.values(r.byDate), [32288, 12512, 16750, 16750]); // ~80,7% da estimativa de cada dia
+  assert.equal(Object.values(r.byDate).reduce((a, b) => a + b, 0), 78300);
+  assert.ok(Math.abs(r.ratio - 78300 / 97000) < 1e-12);
+});
+test('allowances: sobra de saldo aumenta o valor de cada dia na mesma proporção', () => {
+  const r = allowances({ estimates: est4, balance: 970000, reservePct: 0 });
+  assert.deepEqual(Object.values(r.byDate), [400000, 155000, 207500, 207500]); // 10x a estimativa
+  assert.equal(r.ratio, 10);
+});
+test('allowances: sem saldo, tudo zero; sem estimativa ou estimativas zeradas, null', () => {
+  const neg = allowances({ estimates: est4, balance: -5000, reservePct: 10 });
+  assert.deepEqual([neg.reserve, neg.available], [0, 0]); assert.ok(Object.values(neg.byDate).every((v) => v === 0));
+  assert.equal(allowances({ estimates: [], balance: 1000, reservePct: 10 }), null);
+  assert.equal(allowances({ estimates: [{ date: 'd', est: null }], balance: 1000, reservePct: 10 }), null);
+  assert.equal(allowances({ estimates: [{ date: 'd', est: 0 }], balance: 1000, reservePct: 10 }), null);
+  const partial = allowances({ estimates: [{ date: 'a', est: null }, { date: 'b', est: 100 }], balance: 1000, reservePct: 0 });
+  assert.deepEqual(partial.byDate, { b: 1000 }); // dia sem estimativa fica de fora
+});
+test('allowances: soma sempre igual ao disponível (aleatório)', () => {
+  for (let s = 1; s < 150; s++) {
+    const est = Array.from({ length: 1 + (s % 6) }, (_, i) => ({ date: `d${i}`, est: 500 + ((s * 97 + i * 331) % 30000) }));
+    const r = allowances({ estimates: est, balance: 10000 + s * 733, reservePct: s % 4 * 10 });
+    assert.equal(Object.values(r.byDate).reduce((a, b) => a + b, 0), r.available);
+  }
+});
