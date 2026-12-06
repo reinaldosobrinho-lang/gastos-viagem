@@ -60,7 +60,7 @@ export async function loadAll() {
     }
     tx.oncomplete = () => {
       const m = Object.fromEntries(r.meta.map((x) => [x.key, x.value]));
-      resolve({ trip: m.trip ?? null, plan: m.plan ?? null, people: m.people ?? [], entries: r.entries, expenses: r.expenses, activities: r.activities, receipts: r.receipts });
+      resolve({ trip: m.trip ?? null, plan: m.plan ?? null, review: m.review ?? null, people: m.people ?? [], entries: r.entries, expenses: r.expenses, activities: r.activities, receipts: r.receipts });
     };
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error || new Error('Leitura cancelada.'));
@@ -90,6 +90,8 @@ export const deleteActivity = (id, unlinkedExpenses) => write(['activities', 'ex
 
 /** Configuração do planejamento diário (reserva, cenário, pesos). Fica no store 'meta'; sem mudança de versão do banco. */
 export const savePlan = (plan) => write(['meta'], (tx) => tx.objectStore('meta').put({ key: 'plan', value: plan }));
+/** Fotos diárias das estimativas e o estado do fechamento do dia. É só cache: pode ser perdido sem prejuízo. */
+export const saveReview = (review) => write(['meta'], (tx) => tx.objectStore('meta').put({ key: 'review', value: review }));
 export const putReceipt = (r) => write(['receipts'], (tx) => tx.objectStore('receipts').put(r));
 /** Confirma uma nota: grava a nota e o ÚNICO gasto dela na mesma transação. */
 export const putReceiptAndExpense = (receipt, expense) => write(['receipts', 'expenses'], (tx) => {

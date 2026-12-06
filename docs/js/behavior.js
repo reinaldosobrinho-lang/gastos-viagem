@@ -41,9 +41,10 @@ export function dayType(dayActivities) {
 const EXCLUDED_CATEGORIES = new Set(['hospedagem']);
 const mean = (total, n) => roundDivHalfUp(total, n);
 
-export function analyzeSpending({ trip, today, expenses, activities }) {
+// includeToday: "fechar o dia" — hoje também entra no histórico (por padrão só dias já encerrados, antes de hoje).
+export function analyzeSpending({ trip, today, expenses, activities, includeToday = false }) {
   const days = [];
-  for (let d = trip.start; diffDays(trip.end, d) >= 0 && diffDays(today, d) > 0; d = addDays(d, 1)) {
+  for (let d = trip.start; diffDays(trip.end, d) >= 0 && diffDays(today, d) >= (includeToday ? 0 : 1); d = addDays(d, 1)) {
     const own = expenses.filter((x) => x.date === d && !EXCLUDED_CATEGORIES.has(x.category));
     const byCat = {};
     for (const x of own) byCat[x.category] = (byCat[x.category] ?? 0) + x.cents;
@@ -57,6 +58,8 @@ export function analyzeSpending({ trip, today, expenses, activities }) {
   }
   for (const t of Object.values(byType)) t.mean = mean(t.total, t.n);
   const total = sum(days.map((d) => d.spend));
+  const cats = {};
+  for (const d of days) for (const [c, v] of Object.entries(d.byCat)) cats[c] = (cats[c] ?? 0) + v;
 
   // Quanto vocês gastam em relação ao previsto: atividades com valor, já passadas, com gasto vinculado.
   const cal = activities.filter((a) => a.status !== 'cancelled' && a.min !== null && a.min !== undefined && diffDays(today, a.date) > 0)
@@ -67,9 +70,18 @@ export function analyzeSpending({ trip, today, expenses, activities }) {
     : null;
 
   return {
-    days, daysCount: days.length, total, avgPerDay: days.length ? mean(total, days.length) : null, byType,
+    days, daysCount: days.length, total, cats, avgPerDay: days.length ? mean(total, days.length) : null, byType,
     daysWithoutRecords: days.filter((d) => d.records === 0).map((d) => d.date), calibration,
   };
+}
+
+/** Reparte `total` pelas categorias na proporção de `weights` ({categoria: centavos}). Soma exatamente o total. */
+export function splitByCategory(total, weights) {
+  if (total === null || total === undefined || total <= 0 || !weights) return [];
+  const entries = Object.entries(weights).filter(([, v]) => v > 0);
+  if (!entries.length) return [];
+  const parts = allocate(total, entries.map(([, v]) => v));
+  return entries.map(([category], i) => ({ category, cents: parts[i] })).filter((c) => c.cents > 0).sort((a, b) => b.cents - a.cents);
 }
 
 /** Estimativa para cada dia depois de hoje (hoje ainda está em andamento). */
@@ -80,10 +92,10 @@ export function estimateDays({ trip, today, activities, analysis }) {
   for (let d = start; diffDays(trip.end, d) >= 0; d = addDays(d, 1)) {
     const type = dayType(activities.filter((a) => a.date === d));
     const st = analysis.byType[type];
-    let est = null; let range = null; let basis = 0; let fallback = false;
-    if (st) { est = st.mean; basis = st.n; if (st.n >= 2) range = [st.min, st.max]; }
-    else if (analysis.avgPerDay !== null) { est = analysis.avgPerDay; fallback = true; }
-    out.push({ date: d, type, est, range, basis, fallback });
+    let est = null; let range = null; let basis = 0; let fallback = false; let weights = null;
+    if (st) { est = st.mean; basis = st.n; weights = st.cats; if (st.n >= 2) range = [st.min, st.max]; }
+    else if (analysis.avgPerDay !== null) { est = analysis.avgPerDay; fallback = true; weights = analysis.cats; }
+    out.push({ date: d, type, est, range, basis, fallback, cats: splitByCategory(est, weights) });
   }
   return out;
 }
@@ -102,7 +114,10 @@ export function allowances({ estimates, balance, reservePct }) {
   const reserve = balance > 0 ? roundDivHalfUp(balance * reservePct, 100) : 0;
   const available = Math.max(balance - reserve, 0);
   const shares = allocate(available, rows.map((e) => e.est));
-  return { reserve, available, sumEst, ratio: available / sumEst, byDate: Object.fromEntries(rows.map((e, i) => [e.date, shares[i]])) };
+  return {
+    reserve, available, sumEst, ratio: available / sumEst, byDate: Object.fromEntries(rows.map((e, i) => [e.date, shares[i]])),
+    catsByDate: Object.fromEntries(rows.map((e, i) => [e.date, splitByCategory(shares[i], Object.fromEntries((e.cats ?? []).map((c) => [c.category, c.cents])))])),
+  };
 }
 
 export const projectionTotal = (estimates) => sum(estimates.map((e) => e.est ?? 0));

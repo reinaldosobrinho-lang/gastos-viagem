@@ -2,7 +2,7 @@
 import { APP_VERSION } from './version.js';
 import { CURRENCIES, CATEGORIES, ACTIVITY_STATUS, categoryLabel, PERSON_IDS } from './constants.js';
 import { parseMoney, formatMoney, formatPlain, minorDigits } from './money.js';
-import { todayLocal, localTimestamp, diffDays, formatDateBR, formatDateLong } from './dates.js';
+import { todayLocal, localTimestamp, diffDays, addDays, formatDateBR, formatDateLong } from './dates.js';
 import { splitEqual, buildConsumers, buildShares } from './split.js';
 import { computeForecast } from './forecast.js';
 import { timelineData } from './timeline.js';
@@ -15,6 +15,7 @@ import { compressImage } from './image.js';
 import { tipOptions, normalizePcts, DEFAULT_TIP_PCTS } from './tip.js';
 import { computePlan, normalizePlan, defaultPlan, SCENARIOS, WEIGHT_LABELS, MAX_RESERVE_PCT } from './plan.js';
 import { analyzeSpending, estimateDays, projectionTotal, allowances, DAY_TYPES, typeLabel, typeIcon } from './behavior.js';
+import { buildSnapshot, pruneSnapshots, normalizeReview, latestSnapshot, compareDay, compareNext } from './review.js';
 import { dashboard } from './calc.js';
 import { buildBackup, validateBackup } from './backup.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
@@ -24,7 +25,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
-let S = { trip: null, plan: null, people: [], entries: [], expenses: [], activities: [], receipts: [] };
+let S = { trip: null, plan: null, review: null, people: [], entries: [], expenses: [], activities: [], receipts: [] };
 let view = 'painel';
 const fmt = (c) => formatMoney(c, S.trip.currency);
 const hasData = () => S.entries.length > 0 || S.expenses.length > 0 || S.activities.length > 0 || S.receipts.length > 0;
@@ -164,7 +165,7 @@ function renderPainel() {
       ${D.perPerson.map((p) => `<div class="row" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(p.name)}</span><strong>${fmt(p.cents)}</strong></div>
         <div class="bar"><i style="width:${Math.round((p.cents / maxP) * 100)}%"></i></div></div>`).join('')}
       <p class="hint">Soma das partes de cada gasto atribuídas à pessoa.</p></div>
-    ${forecastCard}${histCard}${planCard}
+    ${forecastCard}${histCard}${reviewCardsHtml()}${planCard}
     <button class="btn primary" data-act="new-expense">+ Novo gasto</button>`;
 }
 
@@ -299,10 +300,11 @@ async function openPlanSheet() {
 
 /* ---------- Quanto posso gastar (pelo histórico) ---------- */
 let allowAll = false;
-function getInsights() {
+function getInsights(opts = {}) {
   const today = todayLocal();
+  const includeToday = opts.includeToday ?? isClosedToday(); // "fechar o dia": hoje também entra no histórico
   const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today });
-  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities });
+  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities, includeToday });
   const E = estimateDays({ trip: S.trip, today, activities: S.activities, analysis: A });
   const allow = A.daysCount > 0 ? allowances({ estimates: E, balance: D.balance, reservePct: getPlan().reservePct }) : null;
   return { today, D, A, E, allow };
@@ -331,6 +333,7 @@ function allowanceCardHtml(ins) {
       ${eventsOf(e.date) ? `<div class="ar-ev">${esc(eventsOf(e.date))}</div>` : ''}
       <div class="ar-nums"><div><span>Costuma gastar</span><b>${e.est === null ? '—' : fmt(e.est)}</b></div>
         <div class="ar-main"><span>Pode gastar</span><b>${v === undefined ? '—' : fmt(v)}</b></div></div>
+      ${(allow.catsByDate[e.date] ?? []).length ? `<div class="ar-cats">${allow.catsByDate[e.date].slice(0, 4).map((c) => `${esc(categoryLabel(c.category))} <strong>${fmt(c.cents)}</strong>`).join(' · ')}</div>` : ''}
       ${e.fallback ? '<div class="ar-ev">Sem dia parecido ainda: usei a média geral.</div>' : ''}</div>`;
   }).join('');
   return `<div class="card"><h2>Quanto posso gastar nos próximos dias</h2>
@@ -343,12 +346,106 @@ function allowanceCardHtml(ins) {
     <button class="btn" data-act="insights">Ver a análise completa</button></div>`;
 }
 
+/* ---------- Revisão diária: fechar o dia e revisar ontem ---------- */
+const getReview = () => normalizeReview(S.review);
+async function saveReview(r) { S.review = r; try { await db.saveReview(r); } catch { /* é só cache */ } }
+const isClosedToday = () => getReview().closed === todayLocal();
+const tripOngoing = () => { const t = todayLocal(); return diffDays(t, S.trip.start) >= 0 && diffDays(t, S.trip.end) <= 0; };
+
+/** Foto das estimativas no primeiro acesso do dia: serve para comparar "previsto × real" depois. */
+async function ensureDailySnapshot() {
+  if (!S.trip) return;
+  const today = todayLocal();
+  const r = getReview();
+  if (r.snapshots[today]) return;
+  const ins = getInsights({ includeToday: false });
+  if (ins.A.daysCount === 0 || !ins.E.some((e) => e.est !== null)) return;
+  r.snapshots = pruneSnapshots({ ...r.snapshots, [today]: buildSnapshot({ estimates: ins.E, allow: ins.allow }) });
+  await saveReview(r);
+}
+
+const signed = (c) => `${c > 0 ? '+' : c < 0 ? '−' : ''}${fmt(Math.abs(c))}`;
+const diffCls = (c) => (c > 0 ? 'neg' : c < 0 ? 'pos' : '');
+
+function reviewHtml({ date, ins, cmp, next }) {
+  const label = `${formatDateLong(date)} · ${formatDateBR(date)}`;
+  const head = cmp.expected === null
+    ? `<div class="kv"><span>Gastou</span><b>${fmt(cmp.actual)}</b></div><p class="hint">Não havia previsão guardada para este dia (a primeira foto das estimativas é tirada no primeiro acesso de cada dia).</p>`
+    : `<div class="kv"><span>Gastou</span><b>${fmt(cmp.actual)}</b></div>
+       <div class="kv"><span>Estava previsto</span><b>${fmt(cmp.expected)}</b></div>
+       <div class="kv pd-total"><span>Diferença</span><b class="${diffCls(cmp.diff)}">${signed(cmp.diff)}</b></div>
+       <p class="hint" style="margin:0">${cmp.diff > 0 ? 'Gastaram mais que o previsto.' : cmp.diff < 0 ? 'Gastaram menos que o previsto.' : 'Exatamente o previsto.'}</p>`;
+  const cats = cmp.cats.length ? `<h3 class="bulk-day">Por categoria</h3>
+    <div class="cmp cmp-h"><span></span><span>Previsto</span><span>Gastou</span><span>Dif.</span></div>
+    ${cmp.cats.map((c) => `<div class="cmp"><span>${esc(categoryLabel(c.category))}</span><span>${c.expected ? fmt(c.expected) : '—'}</span><span>${fmt(c.actual)}</span><b class="${diffCls(c.diff)}">${signed(c.diff)}</b></div>`).join('')}` : '';
+  const rows = next.slice(0, 7).map((n) => `<div class="arow"><div class="ar-top"><strong>${esc(formatDateLong(n.date))}</strong><span>${esc(typeIcon(n.type))} ${esc(typeLabel(n.type))}</span></div>
+      <div class="kv"><span>Costuma gastar</span><b>${n.before === null ? fmt(n.after) : n.delta === 0 ? `${fmt(n.after)} <span class="muted">(igual)</span>` : `${fmt(n.before)} → ${fmt(n.after)} <span class="${diffCls(n.delta)}">(${signed(n.delta)})</span>`}</b></div>
+      ${n.allowAfter !== null ? `<div class="kv"><span>Pode gastar</span><b class="est-c">${n.allowBefore === null ? fmt(n.allowAfter) : n.allowDelta === 0 ? `${fmt(n.allowAfter)} <span class="muted">(igual)</span>` : `${fmt(n.allowBefore)} → ${fmt(n.allowAfter)} <span class="${diffCls(-n.allowDelta)}">(${signed(n.allowDelta)})</span>`}</b></div>` : ''}</div>`).join('');
+  return `<div class="card"><h2>Gasto de ${esc(label)}</h2>${head}${cats}
+      <p class="hint">Hospedagem não entra nesta conta.</p></div>
+    <div class="card"><h2>Próximos dias, recalculados</h2>
+      <p class="hint" style="margin-top:0">As estimativas foram refeitas com o que aconteceu, tipo de dia por tipo de dia e categoria por categoria.</p>
+      ${rows || '<p class="hint">Não há dias seguintes para estimar.</p>'}
+      ${next.length > 7 ? `<button class="btn" type="button" data-act="goto" data-view="crono" data-close-sheet>Ver todos os ${next.length} dias</button>` : ''}</div>`;
+}
+
+function openReviewSheet(mode) {
+  const today = todayLocal();
+  const r = getReview();
+  const closing = mode === 'close';
+  const date = closing ? today : addDays(today, -1);
+  const ins = getInsights({ includeToday: closing ? true : isClosedToday() });
+  const entry = ins.A.days.find((d) => d.date === date);
+  if (!entry) { toast('Ainda não há gastos desse dia para revisar.'); return; }
+  const cmp = compareDay({ date, actualByCat: entry.byCat, snaps: r.snapshots });
+  const beforeSnap = (latestSnapshot(r.snapshots, date, { inclusive: true }) ?? [null, null])[1];
+  const next = compareNext({ before: beforeSnap, estimates: ins.E, allow: ins.allow, after: date });
+  const closed = r.closed === today;
+  const body = openSheet(closing ? 'Fechamento do dia' : 'Revisão de ontem', `
+    ${closing ? (closed ? '<div class="alert ok"><strong>Dia fechado.</strong> Os gastos de hoje já contam no seu histórico. Gastos novos de hoje entram sozinhos.</div>'
+      : '<div class="alert info">Veja como foi o dia e como ficam as estimativas dos próximos dias com os gastos de hoje. Ao fechar, o resto do app passa a usar esses números.</div>') : ''}
+    ${reviewHtml({ date, ins, cmp, next })}
+    <button class="btn primary" type="button" id="rvMain">${closing ? (closed ? 'Reabrir o dia' : '🌙 Fechar o dia') : 'Entendi'}</button>
+    <button class="btn" type="button" data-act="insights" data-close-sheet>Ver a análise completa</button>`);
+  body.querySelector('#rvMain').onclick = async () => {
+    const cur = getReview();
+    if (closing) { cur.closed = closed ? null : today; cur.seen = closed ? null : addDays(today, 1); } // reabrir: amanhã a revisão volta a aparecer
+    else cur.seen = today;
+    await saveReview(cur);
+    closeSheet(); render(); toast(closing ? (closed ? 'Dia reaberto' : 'Dia fechado: estimativas atualizadas') : 'Revisão guardada');
+  };
+}
+
+function reviewCardsHtml() {
+  if (!S.trip) return '';
+  const today = todayLocal();
+  const r = getReview();
+  let out = '';
+  const yesterday = addDays(today, -1);
+  if (r.seen !== today && diffDays(yesterday, S.trip.start) >= 0 && diffDays(yesterday, S.trip.end) <= 0) {
+    const ins = getInsights();
+    const entry = ins.A.days.find((d) => d.date === yesterday);
+    if (entry) {
+      const cmp = compareDay({ date: yesterday, actualByCat: entry.byCat, snaps: r.snapshots });
+      out += `<div class="card" style="border-color:var(--est)"><h2>Revisão de ontem</h2>
+        <div class="kv"><span>${esc(formatDateLong(yesterday))}: gastaram</span><b>${fmt(cmp.actual)}</b></div>
+        ${cmp.expected !== null ? `<div class="kv"><span>Estava previsto</span><b>${fmt(cmp.expected)} <span class="${diffCls(cmp.diff)}">(${signed(cmp.diff)})</span></b></div>` : '<p class="hint" style="margin:0">Sem previsão guardada para comparar.</p>'}
+        <p class="hint">Já recalculei as estimativas dos próximos dias com o que aconteceu.</p>
+        <div class="two"><button class="btn primary" data-act="review-yesterday" style="margin-top:4px">Ver revisão</button><button class="btn" data-act="review-seen" style="margin-top:4px">Entendi</button></div></div>`;
+    }
+  }
+  if (tripOngoing()) {
+    out += `<button class="btn" data-act="review-close">${r.closed === today ? '🌙 Dia fechado ✓ (ver ou reabrir)' : '🌙 Fechar o dia'}</button>`;
+  }
+  return out;
+}
+
 /* ---------- Análise do comportamento de gastos ---------- */
 function openInsightsSheet() {
   const today = todayLocal();
   const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today });
   const F = computeForecast({ trip: S.trip, people: S.people, activities: S.activities, expenses: S.expenses, today, balance: D.balance });
-  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities });
+  const A = analyzeSpending({ trip: S.trip, today, expenses: S.expenses, activities: S.activities, includeToday: isClosedToday() });
   const E = estimateDays({ trip: S.trip, today, activities: S.activities, analysis: A });
   const allow = A.daysCount > 0 ? allowances({ estimates: E, balance: D.balance, reservePct: getPlan().reservePct }) : null;
   const PL = computePlan({ trip: S.trip, today, balance: D.balance, forecast: F, activities: S.activities, plan: getPlan() });
@@ -549,7 +646,7 @@ function renderCronograma() {
     const shown = F.noForecastDays.slice(0, 5).map(formatDateBR).join(', ');
     parts.push(`<div class="alert info"><strong>${F.noForecastDays.length} dia${F.noForecastDays.length === 1 ? '' : 's'} sem previsão</strong> (${shown}${F.noForecastDays.length > 5 ? '…' : ''}). Lembre de incluir refeições e transporte.</div>`);
   }
-  parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button><button class="btn" data-act="insights">📈 Analisar meus gastos e estimar</button>');
+  parts.push('<button class="btn primary" data-act="plan" style="margin-top:0">📅 Planejar gastos por dia</button><button class="btn" data-act="insights">📈 Analisar meus gastos e estimar</button>' + (tripOngoing() ? `<button class="btn" data-act="review-close">${isClosedToday() ? '🌙 Dia fechado ✓ (ver ou reabrir)' : '🌙 Fechar o dia'}</button>` : ''));
   parts.push('<div class="card tl" id="tlCard"></div>');
   parts.push(allowanceCardHtml(getInsights()));
   parts.push(`<div class="card"><h2>Viagem toda</h2>
@@ -1592,6 +1689,7 @@ async function handleRestoreFile(file) {
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-tab],[data-act]');
   if (!el) return;
+  if (el.hasAttribute('data-close-sheet') && sheetOpen()) closeSheet();
   if (el.dataset.tab) { view = el.dataset.tab; tlAnimate = view === 'crono'; render(); window.scrollTo(0, 0); return; }
   const act = el.dataset.act;
   if (act === 'new-expense') openExpenseSheet(null, { date: el.dataset.date });
@@ -1606,6 +1704,9 @@ document.addEventListener('click', (ev) => {
   else if (act === 'plan') openPlanSheet();
   else if (act === 'insights') openInsightsSheet();
   else if (act === 'allow-all') { allowAll = !allowAll; render(); }
+  else if (act === 'review-close') openReviewSheet('close');
+  else if (act === 'review-yesterday') openReviewSheet('yesterday');
+  else if (act === 'review-seen') { const r = getReview(); r.seen = todayLocal(); saveReview(r).then(render); }
   else if (act === 'plan-from-insights') { closeSheet(); openPlanSheet(); }
   else if (act === 'open-receipt') openReceiptSheet(el.dataset.id);
   else if (act === 'bulk-price') openBulkPriceSheet();
@@ -1622,7 +1723,9 @@ $('camPicker').addEventListener('change', (ev) => handleNoteFile(ev.target.files
 $('galPicker').addEventListener('change', (ev) => handleNoteFile(ev.target.files[0]));
 document.addEventListener('visibilitychange', () => {
   // Ao voltar para o app (ex.: virou o dia), atualiza só o Painel e só se não houver formulário aberto.
-  if (!document.hidden && S.trip && view === 'painel' && !sheetOpen()) render();
+  if (!document.hidden && S.trip) {
+    ensureDailySnapshot().then(() => { if (view === 'painel' && !sheetOpen()) render(); });
+  }
 });
 
 /* ---------- Service worker e atualização ---------- */
@@ -1662,6 +1765,7 @@ async function boot() {
     navigator.storage.persist().then((ok) => { persistStatus = ok ? 'sim' : 'não garantido'; }).catch(() => { persistStatus = 'indisponível'; });
   } else persistStatus = 'indisponível';
   registerSW();
+  await ensureDailySnapshot();
   render();
 }
 boot();

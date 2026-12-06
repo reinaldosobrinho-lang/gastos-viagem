@@ -261,3 +261,7 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .ar-nums span { display: block; color: var(--muted); font-size: 12px; } .ar-nums b { font-size: 17px; }
 .ar-main { background: var(--accent-soft); border-radius: 12px; padding: 6px 10px; }
 .ar-main b { font-size: 21px; color: var(--est); }
+
+.ar-cats { color: var(--muted); font-size: 13px; margin-top: 6px; } .ar-cats strong { color: var(--text); }
+.cmp { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; align-items: baseline; }
+.cmp span:not(:first-child), .cmp b { text-align: right; } .cmp-h { color: var(--muted); font-size: 12px; border-top: 0; }

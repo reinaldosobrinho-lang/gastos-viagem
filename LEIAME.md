@@ -60,12 +60,19 @@ Para a estimativa ser útil, lance os gastos de cada dia e mantenha as atividade
 **Quanto posso gastar:** logo abaixo do gráfico (e no Painel, para o próximo dia) o app mostra, para cada dia futuro, o evento, quanto vocês **costumam gastar** e quanto **podem gastar**: o saldo menos a reserva, dividido entre os dias na proporção do histórico de cada tipo de dia. Os valores somam exatamente o disponível.
 A estimativa também aparece na **linha do tempo**: um losango roxo por dia futuro (com a faixa observada, quando houver), um traço do **teto do plano** e uma linha pontilhada do **saldo no ritmo estimado**. Ao tocar num dia, o painel mostra a estimativa, o teto e o saldo previsto.
 
+## Revisão diária: fechar o dia
+O app **não consegue rodar sozinho à noite com o app fechado** (limite do iOS). Por isso a revisão acontece de duas formas:
+- **🌙 Fechar o dia** (Painel e Cronograma): compara o que vocês gastaram hoje com o que estava previsto, geral e **por categoria**, mostra como as estimativas dos próximos dias mudaram (antes → depois) e passa a usar hoje no histórico. Dá para reabrir o dia.
+- **Revisão de ontem**: no primeiro acesso de cada dia o app mostra um quadro com o previsto × real de ontem e já recalcula os próximos dias. Quem fecha o dia não vê esse quadro no dia seguinte.
+O app guarda uma "foto" das estimativas no primeiro acesso de cada dia (as últimas 40) para poder comparar. Isso é só cache e **não entra no backup**. A estimativa em si é sempre recalculada do zero ao abrir o app, e cada estimativa é dividida por categoria (alimentação, compras, passeios...).
+
 ## Backup
 Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar valida o arquivo e pede confirmação antes de sobrescrever. Faça um backup antes e depois da viagem.
 
 ## Testes (no computador)
 - `npm test` — cálculos, divisões, datas, backup e consistência do PWA.
 - `NODE_PATH=$(npm root -g) node tests/e2e-smoke.cjs` — fluxo da Fase 1 no Chromium (precisa do Playwright).
+- `NODE_PATH=$(npm root -g) node tests/e2e-revisao.cjs` — fechar o dia e revisão de ontem.
 - `NODE_PATH=$(npm root -g) node tests/e2e-analise.cjs` — análise e estimativa de gastos.
 - `NODE_PATH=$(npm root -g) node tests/e2e-plano.cjs` — planejamento diário.
 - `NODE_PATH=$(npm root -g) node tests/e2e-gorjeta.cjs` — calculadora de gorjeta.
