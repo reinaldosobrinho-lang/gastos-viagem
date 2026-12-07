@@ -67,6 +67,9 @@ O app **não consegue rodar sozinho à noite com o app fechado** (limite do iOS)
 - **Revisão de ontem**: no primeiro acesso de cada dia o app mostra um quadro com o previsto × real de ontem e já recalcula os próximos dias. Quem fecha o dia não vê esse quadro no dia seguinte.
 O app guarda uma "foto" das estimativas no primeiro acesso de cada dia (as últimas 40) para poder comparar. Isso é só cache e **não entra no backup**. A estimativa em si é sempre recalculada do zero ao abrir o app, e cada estimativa é dividida por categoria (alimentação, compras, passeios...).
 
+## Categorias
+Alimentação, Transporte, **Pedágio**, **Estacionamento**, Hospedagem, Compras, Passeios e ingressos, Saúde e Outros. Transporte fica para aluguel de carro, combustível e Uber; pedágio e estacionamento têm categoria própria. Gastos já lançados não mudam; para reclassificar um deles, abra e troque a categoria.
+
 ## Backup
 Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar valida o arquivo e pede confirmação antes de sobrescrever. Faça um backup antes e depois da viagem.
 

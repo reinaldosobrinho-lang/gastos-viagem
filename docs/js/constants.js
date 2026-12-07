@@ -9,7 +9,8 @@ export const CURRENCIES = [
 ].map(([code, name]) => ({ code, name }));
 
 export const CATEGORIES = [
-  ['alimentacao', 'Alimentação'], ['transporte', 'Transporte'], ['hospedagem', 'Hospedagem'],
+  ['alimentacao', 'Alimentação'], ['transporte', 'Transporte'], ['pedagio', 'Pedágio'], ['estacionamento', 'Estacionamento'],
+  ['hospedagem', 'Hospedagem'],
   ['compras', 'Compras'], ['passeios', 'Passeios e ingressos'], ['saude', 'Saúde'],
   ['outros', 'Outros'],
 ].map(([id, label]) => ({ id, label }));
