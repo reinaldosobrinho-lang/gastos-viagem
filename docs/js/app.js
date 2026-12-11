@@ -16,6 +16,8 @@ import { tipOptions, normalizePcts, DEFAULT_TIP_PCTS } from './tip.js';
 import { computePlan, normalizePlan, defaultPlan, SCENARIOS, WEIGHT_LABELS, MAX_RESERVE_PCT } from './plan.js';
 import { analyzeSpending, estimateDays, projectionTotal, allowances, DAY_TYPES, typeLabel, typeIcon } from './behavior.js';
 import { buildSnapshot, pruneSnapshots, normalizeReview, latestSnapshot, compareDay, compareNext } from './review.js';
+import { buildReport, reportText, reportCsv } from './report.js';
+import { buildReportChart, RCOL } from './report-chart.js';
 import { dashboard } from './calc.js';
 import { buildBackup, validateBackup } from './backup.js';
 import { validateTrip, validatePeopleNames } from './trip.js';
@@ -166,6 +168,7 @@ function renderPainel() {
         <div class="bar"><i style="width:${Math.round((p.cents / maxP) * 100)}%"></i></div></div>`).join('')}
       <p class="hint">Soma das partes de cada gasto atribuídas à pessoa.</p></div>
     ${forecastCard}${histCard}${reviewCardsHtml()}${planCard}
+    <button class="btn" data-act="report">📄 Relatório por pessoa e gráfico</button>
     <button class="btn primary" data-act="new-expense">+ Novo gasto</button>`;
 }
 
@@ -198,6 +201,7 @@ function renderGastos() {
         <div class="s">${r.date ? formatDateBR(r.date) : 'sem data'} · ${r.items.length} item(ns) · ${r.hasPhoto ? 'com foto' : 'sem foto'}</div></div><span class="badge cancelled">Pendente</span></button>`).join('')}</div>` : '';
   $('app').innerHTML = `<div class="two"><button class="btn primary" data-act="new-expense" style="margin-top:0">+ Novo gasto</button><button class="btn" data-act="new-note" style="margin-top:0">📷 Nota fiscal</button></div>
     <button class="btn" data-act="tip-calc">🧮 Calcular gorjeta</button>
+    <button class="btn" data-act="report">📄 Relatório por pessoa e gráfico</button>
     ${pendCard}
     ${body || '<p class="muted center" style="margin-top:32px">Nenhum gasto lançado ainda.</p>'}`;
 }
@@ -213,6 +217,100 @@ function renderSaldo() {
       <div class="hint">Entradas ${fmt(D.totalIn)} − gastos ${fmt(D.totalSpent)}</div></div>
     <button class="btn primary" data-act="new-entry" style="margin-top:0">+ Nova entrada de saldo</button>
     ${body || '<p class="muted center" style="margin-top:32px">Nenhuma entrada lançada ainda.</p>'}`;
+}
+
+/* ---------- Relatório por pessoa e evolução dia a dia ---------- */
+function reportData() {
+  const R = buildReport({ trip: S.trip, people: S.people, expenses: S.expenses, today: todayLocal() });
+  return { R, ids: S.people.map((p) => p.id) };
+}
+
+async function shareReportText() {
+  const { R } = reportData();
+  const text = reportText(R, { tripName: S.trip.name, fmt, fd: formatDateBR, cat: categoryLabel });
+  try {
+    if (navigator.share) { await navigator.share({ title: `Relatório de gastos — ${S.trip.name}`, text }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Resumo copiado'); return; } catch { /* mostra na tela */ }
+  await confirmDialog({ title: 'Resumo do relatório', message: `<textarea class="share-ta" readonly rows="12">${esc(text)}</textarea>`, okLabel: 'Fechar' });
+}
+
+async function exportReportCsv() {
+  const csv = reportCsv({ expenses: S.expenses, people: S.people, currency: S.trip.currency, cat: categoryLabel, activities: S.activities });
+  const name = `gastos-viagem-relatorio-${todayLocal()}.csv`;
+  try {
+    const file = new File([csv], name, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); toast('Planilha pronta — salve em Arquivos'); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Planilha exportada (CSV)');
+}
+
+function openReportSheet() {
+  const { R, ids } = reportData();
+  if (!S.expenses.length) { openSheet('Relatório', '<div class="alert info">Ainda não há gastos lançados. Quando houver, o relatório mostra o consumo de cada pessoa e a evolução dia a dia.</div>'); return; }
+  const k = (id) => ids.indexOf(id) + 1;
+  const dot = (id) => `<span class="dot d${k(id)}" aria-hidden="true"></span>`;
+  const digits = minorDigits(S.trip.currency);
+  const nf = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  const label = (v) => nf.format(v / 10 ** digits);
+  const ch = buildReportChart(R, { label, ids });
+  const st = R.stats;
+
+  const summary = `<div class="card"><h2>Resumo</h2>
+    <div class="kv"><span>Total gasto</span><b>${fmt(R.total)}</b></div>
+    <div class="kv"><span>Período</span><b>${formatDateBR(R.days[0].date)} a ${formatDateBR(R.days[R.days.length - 1].date)}</b></div>
+    <div class="kv"><span>Dias / dias com gasto</span><b>${st.dayCount} / ${st.spendingDays}</b></div>
+    <div class="kv"><span>Média por dia</span><b>${fmt(st.avgPerDay)}</b></div>
+    ${st.peakDay ? `<div class="kv"><span>Dia mais caro</span><b>${formatDateBR(st.peakDay.date)} · ${fmt(st.peakDay.total)}</b></div>` : ''}
+    <div class="kv"><span>Gastos lançados</span><b>${st.expenseCount}</b></div>
+    <p class="hint">O relatório mostra o que cada pessoa <strong>consumiu</strong> (a parte dela em cada gasto). O app não registra quem pagou.</p></div>`;
+
+  const legend = `<div class="tl-legend">${S.people.map((p) => `<span class="lg">${dot(p.id)}${esc(p.name)}</span>`).join('')}<span class="lg"><i class="sw rp-tot-sw"></i>Total acumulado</span></div>`;
+  const chart = `<div class="card tl" id="rpCard"><h2>Evolução dia a dia</h2>${legend}
+    <div class="tl-wrap"><div class="tl-axis">${ch.axis}</div><div class="tl-scroll tl-anim" id="rpScroll">${ch.plot}</div></div>
+    <p class="hint">Em cima: gasto de cada dia, empilhado por pessoa. Embaixo: quanto já foi gasto no total até cada dia. Toque em um dia para ver os gastos dele.</p>
+    <div id="rpDay" class="tl-day"></div></div>`;
+
+  const persons = R.persons.map((p) => `<div class="card rp-person"><div class="rp-head">${dot(p.id)}<strong>${esc(p.name)}</strong><b>${fmt(p.total)}</b></div>
+      <div class="bar"><i style="width:${Math.round(p.share * 100)}%;background:var(--p${k(p.id)})"></i></div>
+      <div class="hint" style="margin:4px 0 8px">${Math.round(p.share * 100)}% do total · média ${fmt(p.avgPerDay)}/dia${p.peak ? ` · dia mais caro ${formatDateBR(p.peak.date)} (${fmt(p.peak.cents)})` : ''}</div>
+      ${p.cats.slice(0, 5).map((c) => `<div class="kv"><span>${esc(categoryLabel(c.category))}</span><b>${fmt(c.cents)} <span class="muted">(${Math.round(c.share * 100)}%)</span></b></div>`).join('')}
+      ${p.biggest.length ? `<h3 class="bulk-day">Maiores gastos</h3>${p.biggest.map((b) => `<button class="item" data-act="edit-expense" data-id="${esc(b.id)}" style="min-height:48px"><div><div class="t">${esc(b.store || categoryLabel(b.category))}</div><div class="s">${formatDateBR(b.date)}${b.total !== b.cents ? ` · parte dele(a) de ${fmt(b.total)}` : ''}</div></div><div class="amt">${fmt(b.cents)}</div></button>`).join('')}` : ''}</div>`).join('');
+
+  const matrix = `<div class="card"><h2>Por categoria e pessoa</h2><div class="mx-wrap"><div class="mx mx-h"><span></span>${S.people.map((p) => `<span>${dot(p.id)}${esc(p.name)}</span>`).join('')}<span>Total</span></div>
+    ${R.categories.map((c) => `<div class="mx"><span>${esc(categoryLabel(c.category))}</span>${ids.map((id) => `<span>${c.byPerson[id] ? fmt(c.byPerson[id]) : '—'}</span>`).join('')}<b>${fmt(c.total)}</b></div>`).join('')}
+    <div class="mx mx-t"><span>Total</span>${R.persons.map((p) => `<b>${fmt(p.total)}</b>`).join('')}<b>${fmt(R.total)}</b></div></div></div>`;
+
+  const body = openSheet('Relatório de gastos', `${summary}${chart}<h2 style="margin:16px 0 6px">Por pessoa</h2>${persons}${matrix}
+    <button class="btn primary" type="button" data-act="report-share">Compartilhar resumo (texto)</button>
+    <button class="btn" type="button" data-act="report-csv">Exportar planilha (CSV)</button>`);
+
+  const dayHtml = (i) => {
+    const d = R.days[i];
+    const label2 = d.date === todayLocal() ? `Hoje · ${formatDateBR(d.date)}` : `${formatDateLong(d.date)} · ${formatDateBR(d.date)}`;
+    const list = d.expenseIds.map((id) => S.expenses.find((x) => x.id === id)).filter(Boolean);
+    return `<h3>${esc(label2)}</h3><div class="kv pd-total"><span>Total do dia</span><b>${fmt(d.total)}</b></div>
+      ${S.people.map((p) => `<div class="kv"><span>${dot(p.id)} ${esc(p.name)}</span><b>${fmt(d.byPerson[p.id])}</b></div>`).join('')}
+      <div class="kv"><span>Acumulado até o dia</span><b>${fmt(R.cum.total[i])}</b></div>
+      ${list.map((x) => `<button class="item" data-act="edit-expense" data-id="${esc(x.id)}" style="min-height:48px"><div><div class="t">${x.receiptId ? '🧾 ' : ''}${esc(x.store || categoryLabel(x.category))}</div><div class="s">${esc(categoryLabel(x.category))}</div></div><div class="amt">${fmt(x.cents)}</div></button>`).join('') || '<p class="hint">Nenhum gasto neste dia.</p>'}`;
+  };
+  const scroll = body.querySelector('#rpScroll');
+  const select = (i) => {
+    const sel = body.querySelector('#rpSel');
+    if (sel) { sel.setAttribute('x', i * RCOL); sel.setAttribute('visibility', 'visible'); }
+    body.querySelector('#rpDay').innerHTML = dayHtml(i);
+  };
+  const last = R.days.length - 1;
+  select(last);
+  scroll.scrollLeft = scroll.scrollWidth;
+  body.querySelector('#rpCard').addEventListener('click', (ev) => {
+    const hit = ev.target.closest('.rp-hit');
+    if (hit) select(Number(hit.dataset.i));
+  });
 }
 
 /* ---------- Planejamento de gastos diários ---------- */
@@ -1722,6 +1820,9 @@ document.addEventListener('click', (ev) => {
   else if (act === 'new-note') openNoteSourceSheet();
   else if (act === 'tip-calc') openTipSheet();
   else if (act === 'plan') openPlanSheet();
+  else if (act === 'report') openReportSheet();
+  else if (act === 'report-share') shareReportText();
+  else if (act === 'report-csv') exportReportCsv();
   else if (act === 'insights') openInsightsSheet();
   else if (act === 'allow-all') { allowAll = !allowAll; render(); }
   else if (act === 'review-close') openReviewSheet('close');

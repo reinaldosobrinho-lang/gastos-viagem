@@ -14,7 +14,7 @@ function niceStep(range, target = 4) {
   const n = raw / mag;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
 }
-function axisScale(min, max) {
+export function axisScale(min, max) {
   if (max === min) max = min + 1;
   const step = niceStep(max - min);
   return { lo: Math.floor(min / step) * step, hi: Math.ceil(max / step) * step, step };

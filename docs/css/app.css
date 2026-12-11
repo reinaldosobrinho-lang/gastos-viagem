@@ -279,3 +279,22 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .tl-anim .tl-plan-line, .tl-anim .tl-teto-line { animation: tl-fade 1s ease-out 1.2s both; }
 .tl-anim .tl-plan-dot, .tl-anim .tl-plan-lbl, .tl-anim .tl-teto-dot { animation: tl-fade .8s ease-out 1.3s both; }
 @media (prefers-reduced-motion: reduce) { .tl-anim .tl-plan-line, .tl-anim .tl-teto-line, .tl-anim .tl-plan-dot, .tl-anim .tl-plan-lbl, .tl-anim .tl-teto-dot { animation: none; } }
+
+:root { --p1: #0e7490; --p2: #dc6803; --p3: #6938ef; --ptot: #101828; }
+@media (prefers-color-scheme: dark) { :root { --p1: #22b8d4; --p2: #fdb022; --p3: #a48afb; --ptot: #f2f4f7; } }
+.rp-b1 { fill: var(--p1); } .rp-b2 { fill: var(--p2); } .rp-b3 { fill: var(--p3); }
+.rp-l { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
+.rp-l1 { stroke: var(--p1); } .rp-l2 { stroke: var(--p2); } .rp-l3 { stroke: var(--p3); }
+.rp-ltot { stroke: var(--ptot); stroke-width: 3.6; opacity: .9; }
+.rp-dot-tot { fill: var(--ptot); stroke: var(--card); stroke-width: 2; }
+.rp-lbl { fill: var(--text); font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.d1 { background: var(--p1); } .d2 { background: var(--p2); } .d3 { background: var(--p3); }
+.sw.rp-tot-sw { border-top: 4px solid var(--ptot); }
+.rp-head { display: flex; align-items: center; gap: 8px; font-size: 18px; } .rp-head b { margin-left: auto; font-size: 20px; }
+.mx-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.mx { display: grid; grid-template-columns: minmax(110px, 1.4fr) repeat(4, minmax(78px, 1fr)); gap: 6px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; min-width: 470px; align-items: baseline; }
+.mx > span:not(:first-child), .mx > b { text-align: right; } .mx-h { border-top: 0; color: var(--muted); font-size: 12px; } .mx-t { font-weight: 700; }
+.share-ta { width: 100%; min-height: 220px; padding: 10px; font: 14px/1.4 ui-monospace, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.tl-anim .rp-l, .tl-anim .rp-dot-tot { animation: tl-fade 1s ease-out .6s both; }
+@media (prefers-reduced-motion: reduce) { .tl-anim .rp-l, .tl-anim .rp-dot-tot { animation: none; } }
