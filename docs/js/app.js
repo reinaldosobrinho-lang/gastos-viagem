@@ -223,8 +223,7 @@ function renderPainel() {
       <div class="kv"><span>Sobra para gastos livres (todos os dias)</span><b class="${P.shortfall ? 'neg' : ''}">${P.shortfall ? `−${fmt(P.shortfall)}` : fmt(P.free)}</b></div>
       <button class="btn" data-act="plan">Ver planejamento por dia</button></div>`;
   }
-  $('app').innerHTML = `${alerts.join('')}${status}
-    ${D.phase === 'after' ? '' : quickCardHtml(todayLocal())}
+  $('app').innerHTML = `${D.phase === 'after' ? '' : quickCardHtml(todayLocal())}${alerts.join('')}${status}
     <div class="card hero"><div class="label">Saldo disponível</div><div class="value ${D.balance < 0 ? 'neg' : ''}">${fmt(D.balance)}</div>
       <div class="hint">Entradas ${fmt(D.totalIn)} − gastos ${fmt(D.totalSpent)}</div></div>
     <div class="grid">
