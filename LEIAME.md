@@ -74,12 +74,16 @@ Alimentação, Transporte, **Pedágio**, **Estacionamento**, Hospedagem, Compras
 Painel ou Gastos > **📄 Relatório por pessoa e gráfico**. Mostra o **consumo de cada pessoa** (a parte dela em cada gasto; o app não registra quem pagou): total, percentual, média por dia, dia mais caro, categorias e maiores gastos; uma tabela de categoria × pessoa; e um gráfico com o **gasto de cada dia empilhado por pessoa** e a **evolução acumulada** (uma linha por pessoa e uma do total). Toque num dia para ver os gastos dele.
 **Compartilhar resumo** envia um texto; **Exportar planilha (CSV)** gera um arquivo (separador ";" e vírgula decimal, abre no Excel/Numbers) com cada gasto e a parte de cada pessoa. Hospedagem e todas as categorias entram no relatório.
 
+## Conferir com o banco
+Na aba **Gastos**, cada gasto tem um **círculo** à esquerda. Toque nele para marcar o gasto como conferido: a linha muda de cor (verde). Toque de novo para voltar à cor original. Só muda a cor, nada mais; tocar no resto da linha continua abrindo o gasto para editar. No topo da lista há o contador "Conferidos com o banco: X de N". A marcação fica salva, não se perde ao editar o gasto e entra no backup.
+
 ## Backup
 Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar valida o arquivo e pede confirmação antes de sobrescrever. Faça um backup antes e depois da viagem.
 
 ## Testes (no computador)
 - `npm test` — cálculos, divisões, datas, backup e consistência do PWA.
 - `NODE_PATH=$(npm root -g) node tests/e2e-smoke.cjs` — fluxo da Fase 1 no Chromium (precisa do Playwright).
+- `NODE_PATH=$(npm root -g) node tests/e2e-conferencia.cjs` — marcação de conferência com o banco.
 - `NODE_PATH=$(npm root -g) node tests/e2e-relatorio.cjs` — relatório por pessoa e gráfico.
 - `NODE_PATH=$(npm root -g) node tests/e2e-revisao.cjs` — fechar o dia e revisão de ontem.
 - `NODE_PATH=$(npm root -g) node tests/e2e-analise.cjs` — análise e estimativa de gastos.

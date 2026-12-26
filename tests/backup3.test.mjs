@@ -107,3 +107,18 @@ test('backup sem planejamento (ou antigo) restaura com plan nulo', () => {
 for (const [nome, plan] of Object.entries({ 'reserva alta demais': { reservePct: 80 }, 'cenário inválido': { scenario: 'x' }, 'peso fora da faixa': { weights: { '2026-12-05': 9 } }, 'data inválida': { weights: { '2026-02-30': 2 } }, 'texto': 'x' })) {
   test(`rejeita planejamento: ${nome}`, () => { const b = good(); b.plan = plan; assert.equal(validateBackup(b).ok, false); });
 }
+
+/* ---------- marcação "conferido com o banco" ---------- */
+test('marcação de conferido entra no backup e volta igual; sem o campo = não conferido', () => {
+  const st = { ...state, expenses: state.expenses.map((x, i) => ({ ...x, checked: i === 0 })) };
+  const b = JSON.parse(JSON.stringify(buildBackup(st, new Date(2026, 11, 5))));
+  assert.deepEqual(b.expenses.map((x) => x.checked), [true, false]);
+  const r = validateBackup(b);
+  assert.ok(r.ok, r.errors.join('|'));
+  assert.deepEqual(r.data.expenses.map((x) => x.checked), [true, false]);
+  const old = good(); old.expenses.forEach((x) => delete x.checked);          // backup de versão anterior
+  const r2 = validateBackup(old); assert.ok(r2.ok); assert.ok(r2.data.expenses.every((x) => x.checked === false));
+});
+test('marcação inválida no backup é rejeitada', () => {
+  for (const bad of ['sim', 1, null, {}]) { const b = good(); b.expenses[0].checked = bad; assert.equal(validateBackup(b).ok, false, String(bad)); }
+});

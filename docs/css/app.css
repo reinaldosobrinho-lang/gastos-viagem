@@ -298,3 +298,11 @@ label.check input[type=checkbox] { -webkit-appearance: checkbox; appearance: aut
 .share-ta { width: 100%; min-height: 220px; padding: 10px; font: 14px/1.4 ui-monospace, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 .tl-anim .rp-l, .tl-anim .rp-dot-tot { animation: tl-fade 1s ease-out .6s both; }
 @media (prefers-reduced-motion: reduce) { .tl-anim .rp-l, .tl-anim .rp-dot-tot { animation: none; } }
+
+/* conferência com o banco: só muda a cor */
+.xrow { display: flex; align-items: stretch; gap: 8px; margin-bottom: 8px; }
+.xrow .item { margin-bottom: 0; flex: 1; min-width: 0; }
+.chk-btn { flex: 0 0 48px; width: 48px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); color: var(--accent-text); font: inherit; font-size: 24px; font-weight: 800; display: flex; align-items: center; justify-content: center; padding: 0; }
+.xrow.chk .chk-btn { background: var(--ok); border-color: var(--ok); }
+.xrow.chk .item { background: var(--ok-bg); border-color: var(--ok); }
+.chk-sum { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0 4px; font-size: 14px; }

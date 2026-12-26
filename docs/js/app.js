@@ -187,12 +187,41 @@ function consumersLabel(x) {
   return `${who}${x.splitMode === 'custom' ? ' (por valores)' : ''}`;
 }
 
+/* ---------- Conferência com o banco (só muda a cor) ---------- */
+function chkSummaryHtml() {
+  if (!S.expenses.length) return '';
+  const done = S.expenses.filter((x) => x.checked);
+  return `<div class="chk-sum" id="chkSum"><strong>Conferidos com o banco:</strong> ${done.length} de ${S.expenses.length} · ${fmt(done.reduce((a, x) => a + x.cents, 0))} de ${fmt(S.expenses.reduce((a, x) => a + x.cents, 0))}
+    <div class="hint" style="margin:2px 0 0">Toque no círculo ao lado de um gasto para marcar. Toque de novo para desmarcar. Só muda a cor.</div></div>`;
+}
+
+async function toggleChecked(id) {
+  const x = S.expenses.find((e) => e.id === id);
+  if (!x) return;
+  const next = { ...x, checked: !x.checked };
+  const paint = (item) => { // atualiza a tela na hora, sem refazer a lista
+    const row = document.querySelector(`.xrow[data-xid="${CSS.escape(id)}"]`);
+    if (row) {
+      row.classList.toggle('chk', Boolean(item.checked));
+      const b = row.querySelector('.chk-btn');
+      b.textContent = item.checked ? '✓' : '';
+      b.setAttribute('aria-pressed', String(Boolean(item.checked)));
+    }
+    const sum = $('chkSum');
+    if (sum) sum.outerHTML = chkSummaryHtml();
+  };
+  S.expenses = S.expenses.map((e) => (e.id === id ? next : e));
+  paint(next);
+  try { await db.putExpense(next); }
+  catch { S.expenses = S.expenses.map((e) => (e.id === id ? x : e)); paint(x); toast('Não foi possível salvar a marcação.'); }
+}
+
 function renderGastos() {
   const groups = groupByDate(S.expenses);
   const body = [...groups.entries()].map(([d, list]) => `<div class="list-group"><h3><span>${esc(dayLabel(d))}</span><span>${fmt(list.reduce((a, x) => a + x.cents, 0))}</span></h3>
-    ${list.map((x) => `<button class="item" data-act="edit-expense" data-id="${esc(x.id)}"><div><div class="t">${x.receiptId ? '🧾 ' : ''}${esc(x.store || categoryLabel(x.category))}</div>
+    ${list.map((x) => `<div class="xrow ${x.checked ? 'chk' : ''}" data-xid="${esc(x.id)}"><button class="chk-btn" type="button" data-act="toggle-check" data-id="${esc(x.id)}" aria-pressed="${Boolean(x.checked)}" aria-label="${x.checked ? 'Desmarcar' : 'Marcar como conferido com o banco'}: ${esc(x.store || categoryLabel(x.category))}">${x.checked ? '✓' : ''}</button><button class="item" data-act="edit-expense" data-id="${esc(x.id)}"><div><div class="t">${x.receiptId ? '🧾 ' : ''}${esc(x.store || categoryLabel(x.category))}</div>
       <div class="s">${esc(categoryLabel(x.category))}${x.description ? ' · ' + esc(x.description) : ''}</div><div class="s">${esc(consumersLabel(x))}</div>${x.activityId && activityTitle(x.activityId) ? `<div class="s">${esc(S.activities.find((a) => a.id === x.activityId)?.icon || '🗓️')} ${esc(activityTitle(x.activityId))}</div>` : ''}</div>
-      <div class="amt">${fmt(x.cents)}</div></button>`).join('')}</div>`).join('');
+      <div class="amt">${fmt(x.cents)}</div></button></div>`).join('')}</div>`).join('');
   const pend = S.receipts.filter((r) => r.status === 'pending');
   const pendCard = pend.length ? `<div class="card pend"><h2>Notas pendentes (${pend.length})</h2>
       <p class="hint neg"><strong>Ainda NÃO entram no saldo.</strong> Abra cada uma, confira e confirme para lançar.</p>
@@ -203,6 +232,7 @@ function renderGastos() {
     <button class="btn" data-act="tip-calc">🧮 Calcular gorjeta</button>
     <button class="btn" data-act="report">📄 Relatório por pessoa e gráfico</button>
     ${pendCard}
+    ${chkSummaryHtml()}
     ${body || '<p class="muted center" style="margin-top:32px">Nenhum gasto lançado ainda.</p>'}`;
 }
 
@@ -1242,7 +1272,7 @@ function openExpenseSheet(id, preset = {}) {
     if (errors.length) return;
     const obj = {
       id: ex?.id ?? uid(), date, cents: total, store: $('fStore').value.trim(), category: $('fCat').value,
-      description: $('fDesc').value.trim(), splitMode: f.mode, consumers, createdAt: ex?.createdAt ?? localTimestamp(),
+      description: $('fDesc').value.trim(), splitMode: f.mode, consumers, createdAt: ex?.createdAt ?? localTimestamp(), checked: ex?.checked ?? false,
       activityId: $('fAct') ? ($('fAct').value || null) : (ex?.activityId ?? null), receiptId: null,
     };
     try {
@@ -1679,7 +1709,7 @@ function openReceiptSheet(id) {
     const expense = {
       id: expenseId, date: f.date, cents: c.finalTotal, store: f.store.trim(), category: f.category,
       description: `Nota fiscal · ${f.items.length} item(ns)${f.currency !== tripCur ? ` · em ${f.currency}` : ''}`, splitMode: 'custom',
-      consumers: c.consumers, createdAt: existing?.createdAt ?? localTimestamp(), activityId: f.activityId || null, receiptId: rc.id,
+      consumers: c.consumers, createdAt: existing?.createdAt ?? localTimestamp(), activityId: f.activityId || null, receiptId: rc.id, checked: existing?.checked ?? false,
     };
     try {
       await db.putReceiptAndExpense(receipt, expense); // nota + ÚNICO gasto, juntos
@@ -1819,6 +1849,7 @@ document.addEventListener('click', (ev) => {
   else if (act === 'paste-schedule') openPasteSheet();
   else if (act === 'new-note') openNoteSourceSheet();
   else if (act === 'tip-calc') openTipSheet();
+  else if (act === 'toggle-check') toggleChecked(el.dataset.id);
   else if (act === 'plan') openPlanSheet();
   else if (act === 'report') openReportSheet();
   else if (act === 'report-share') shareReportText();

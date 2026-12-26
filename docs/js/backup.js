@@ -24,7 +24,7 @@ export function buildBackup({ trip, people, entries, expenses, activities = [], 
     expenses: expenses.map((x) => ({
       id: x.id, date: x.date, cents: x.cents, store: x.store, category: x.category,
       description: x.description, splitMode: x.splitMode, createdAt: x.createdAt,
-      activityId: x.activityId ?? null, receiptId: x.receiptId ?? null,
+      activityId: x.activityId ?? null, receiptId: x.receiptId ?? null, checked: Boolean(x.checked),
       consumers: x.consumers.map((c) => ({ personId: c.personId, cents: c.cents })),
     })),
     // As FOTOS das notas não entram no backup (ficam só no aparelho); os dados lançados entram.
@@ -254,6 +254,7 @@ export function validateBackup(input) {
     if (x.splitMode !== 'equal' && x.splitMode !== 'custom') { errors.push(`${label}: modo de divisão inválido.`); bad = true; }
     const activityId = x.activityId ?? null;
     if (activityId !== null && !activityIds.has(activityId)) { errors.push(`${label}: vinculado a uma atividade que não existe.`); bad = true; }
+    if (x.checked !== undefined && typeof x.checked !== 'boolean') { errors.push(`${label}: marcação de conferência inválida.`); bad = true; }
     const receiptId = x.receiptId ?? null;
     if (receiptId !== null && !receiptIds.has(receiptId)) { errors.push(`${label}: vinculado a uma nota que não existe.`); bad = true; }
     let consumers = [];
@@ -276,7 +277,7 @@ export function validateBackup(input) {
     if (!bad) {
       expenses.push({
         id: x.id, date: x.date, cents: x.cents, store: x.store ?? '', category: x.category,
-        description: x.description ?? '', splitMode: x.splitMode, consumers, createdAt: cleanTs(x.createdAt), activityId, receiptId,
+        description: x.description ?? '', splitMode: x.splitMode, consumers, createdAt: cleanTs(x.createdAt), activityId, receiptId, checked: x.checked === true,
       });
     }
   });
