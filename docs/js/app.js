@@ -95,6 +95,77 @@ function render() {
   ({ painel: renderPainel, gastos: renderGastos, crono: renderCronograma, saldo: renderSaldo, ajustes: renderAjustes })[view]();
 }
 
+/* ---------- Lançamento rápido (topo do Painel) ---------- */
+// Rascunho fica fora do DOM: o Painel é redesenhado ao voltar para o app e o que foi digitado não pode sumir.
+let quick = null;
+function quickState(today) {
+  if (quick?.date !== today) quick = { date: today, amount: '', category: 'alimentacao', activityId: null, selected: new Set(S.people.map((p) => p.id)) };
+  return quick;
+}
+function todayActivities(today) {
+  return S.activities.filter((a) => a.date === today && a.status !== 'cancelled').sort((a, b) => a.title.localeCompare(b.title));
+}
+function quickCardHtml(today) {
+  const q = quickState(today);
+  const acts = todayActivities(today);
+  // null = ainda não escolheu: sugere a primeira atividade do dia. '' = escolheu "Sem atividade".
+  const actId = q.activityId === '' ? '' : (acts.find((a) => a.id === q.activityId) ?? acts[0])?.id ?? '';
+  const actField = acts.length
+    ? `<label>Atividade de hoje<select id="qAct">${acts.map((a) => `<option value="${esc(a.id)}" ${a.id === actId ? 'selected' : ''}>${esc(iconOf(a))} ${esc(a.title)}</option>`).join('')}<option value="" ${actId ? '' : 'selected'}>Sem atividade</option></select></label>`
+    : '<p class="hint">Nenhuma atividade no cronograma para hoje.</p>';
+  return `<div class="card"><h2>Lançamento rápido · ${formatDateBR(today)}</h2>
+    <form id="quickForm" novalidate>
+      <label>Valor (${esc(S.trip.currency)})<input id="qAmount" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(q.amount)}"></label>
+      ${actField}
+      <label>Categoria<select id="qCat">${optionsHtml(CATEGORIES, q.category, 'id', 'label')}</select></label>
+      <div class="chips" role="group" aria-label="Quem consumiu (dividido igualmente)">${S.people.map((p) => `<button type="button" class="chip ${q.selected.has(p.id) ? 'on' : ''}" data-qpid="${p.id}" aria-pressed="${q.selected.has(p.id)}">${esc(p.name)}</button>`).join('')}</div>
+      <div id="qErr" class="error" role="alert" hidden></div>
+      <button class="btn primary" type="submit">Salvar gasto</button>
+    </form></div>`;
+}
+function mountQuickCard(today) {
+  const form = $('quickForm');
+  if (!form) return;
+  const q = quickState(today);
+  form.addEventListener('input', (ev) => {
+    if (ev.target.id === 'qAmount') q.amount = ev.target.value;
+    else if (ev.target.id === 'qCat') q.category = ev.target.value;
+    else if (ev.target.id === 'qAct') q.activityId = ev.target.value;
+  });
+  form.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-qpid]');
+    if (!b) return;
+    const id = b.dataset.qpid;
+    q.selected.has(id) ? q.selected.delete(id) : q.selected.add(id);
+    b.classList.toggle('on', q.selected.has(id));
+    b.setAttribute('aria-pressed', q.selected.has(id));
+  });
+  let saving = false;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (saving) return; // toque duplo não lança duas vezes
+    if (todayLocal() !== today) { render(); toast('O dia virou: confira e salve de novo'); return; }
+    const total = parseMoney($('qAmount').value, S.trip.currency);
+    const errors = [];
+    if (total === null || total <= 0) errors.push('Informe um valor maior que zero (ex.: 25,90).');
+    if (!q.selected.size) errors.push('Escolha quem consumiu (uma ou mais pessoas).');
+    showErrors($('qErr'), errors);
+    if (errors.length) return;
+    const { consumers } = buildConsumers({ mode: 'equal', total, order: S.people.map((p) => p.id), selected: q.selected });
+    const obj = {
+      id: uid(), date: today, cents: total, store: '', category: $('qCat').value, description: '',
+      splitMode: 'equal', consumers, createdAt: localTimestamp(), activityId: $('qAct')?.value || null, receiptId: null,
+    };
+    saving = true;
+    try {
+      await db.putExpense(obj);
+      S.expenses = [...S.expenses, obj];
+      quick = null;
+      render(); toast(`Gasto de ${fmt(total)} salvo`);
+    } catch { saving = false; showErrors($('qErr'), ['Não foi possível salvar no aparelho. Tente de novo.']); }
+  };
+}
+
 /* ---------- Painel ---------- */
 function renderPainel() {
   const D = dashboard({ trip: S.trip, people: S.people, entries: S.entries, expenses: S.expenses, today: todayLocal() });
@@ -152,7 +223,7 @@ function renderPainel() {
       <div class="kv"><span>Sobra para gastos livres (todos os dias)</span><b class="${P.shortfall ? 'neg' : ''}">${P.shortfall ? `−${fmt(P.shortfall)}` : fmt(P.free)}</b></div>
       <button class="btn" data-act="plan">Ver planejamento por dia</button></div>`;
   }
-  $('app').innerHTML = `${alerts.join('')}${status}
+  $('app').innerHTML = `${D.phase === 'after' ? '' : quickCardHtml(todayLocal())}${alerts.join('')}${status}
     <div class="card hero"><div class="label">Saldo disponível</div><div class="value ${D.balance < 0 ? 'neg' : ''}">${fmt(D.balance)}</div>
       <div class="hint">Entradas ${fmt(D.totalIn)} − gastos ${fmt(D.totalSpent)}</div></div>
     <div class="grid">
@@ -170,6 +241,7 @@ function renderPainel() {
     ${forecastCard}${histCard}${reviewCardsHtml()}${planCard}
     <button class="btn" data-act="report">📄 Relatório por pessoa e gráfico</button>
     <button class="btn primary" data-act="new-expense">+ Novo gasto</button>`;
+  mountQuickCard(todayLocal());
 }
 
 /* ---------- Gastos ---------- */

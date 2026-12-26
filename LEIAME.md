@@ -67,6 +67,9 @@ O app **não consegue rodar sozinho à noite com o app fechado** (limite do iOS)
 - **Revisão de ontem**: no primeiro acesso de cada dia o app mostra um quadro com o previsto × real de ontem e já recalcula os próximos dias. Quem fecha o dia não vê esse quadro no dia seguinte.
 O app guarda uma "foto" das estimativas no primeiro acesso de cada dia (as últimas 40) para poder comparar. Isso é só cache e **não entra no backup**. A estimativa em si é sempre recalculada do zero ao abrir o app, e cada estimativa é dividida por categoria (alimentação, compras, passeios...).
 
+## Lançamento rápido
+No topo do **Painel**: digite o valor, confira a **atividade de hoje** (vem sugerida pelo cronograma) e a categoria, e toque em **Salvar gasto**. A data é a de hoje e o valor é dividido igualmente entre as pessoas marcadas (começam as 3). Para outra data, divisão por valores, loja ou descrição, use **+ Novo gasto**.
+
 ## Categorias
 Alimentação, Transporte, **Pedágio**, **Estacionamento**, Hospedagem, Compras, Passeios e ingressos, Saúde e Outros. Transporte fica para aluguel de carro, combustível e Uber; pedágio e estacionamento têm categoria própria. Gastos já lançados não mudam; para reclassificar um deles, abra e troque a categoria.
 
@@ -85,6 +88,7 @@ Ajustes → **Exportar backup**: salve o `.json` em Arquivos/iCloud. Restaurar v
 - `NODE_PATH=$(npm root -g) node tests/e2e-smoke.cjs` — fluxo da Fase 1 no Chromium (precisa do Playwright).
 - `NODE_PATH=$(npm root -g) node tests/e2e-conferencia.cjs` — marcação de conferência com o banco.
 - `NODE_PATH=$(npm root -g) node tests/e2e-relatorio.cjs` — relatório por pessoa e gráfico.
+- `NODE_PATH=$(npm root -g) node tests/e2e-rapido.cjs` — lançamento rápido do Painel.
 - `NODE_PATH=$(npm root -g) node tests/e2e-revisao.cjs` — fechar o dia e revisão de ontem.
 - `NODE_PATH=$(npm root -g) node tests/e2e-analise.cjs` — análise e estimativa de gastos.
 - `NODE_PATH=$(npm root -g) node tests/e2e-plano.cjs` — planejamento diário.
