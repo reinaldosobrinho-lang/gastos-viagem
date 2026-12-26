@@ -154,7 +154,7 @@ function mountQuickCard(today) {
     const { consumers } = buildConsumers({ mode: 'equal', total, order: S.people.map((p) => p.id), selected: q.selected });
     const obj = {
       id: uid(), date: today, cents: total, store: '', category: $('qCat').value, description: '',
-      splitMode: 'equal', consumers, createdAt: localTimestamp(), activityId: $('qAct')?.value || null, receiptId: null,
+      splitMode: 'equal', consumers, createdAt: localTimestamp(), activityId: $('qAct')?.value || null, receiptId: null, checked: false,
     };
     saving = true;
     try {
@@ -300,12 +300,14 @@ function renderGastos() {
       ${pend.map((r) => `<button class="item" data-act="open-receipt" data-id="${esc(r.id)}"><span class="ico big" aria-hidden="true">🧾</span><div style="flex:1">
         <div class="t">${esc(r.store || 'Nota sem loja')}</div>
         <div class="s">${r.date ? formatDateBR(r.date) : 'sem data'} · ${r.items.length} item(ns) · ${r.hasPhoto ? 'com foto' : 'sem foto'}</div></div><span class="badge cancelled">Pendente</span></button>`).join('')}</div>` : '';
-  $('app').innerHTML = `<div class="two"><button class="btn primary" data-act="new-expense" style="margin-top:0">+ Novo gasto</button><button class="btn" data-act="new-note" style="margin-top:0">📷 Nota fiscal</button></div>
+  const quickOn = diffDays(todayLocal(), S.trip.end) <= 0; // igual ao Painel: some depois do fim da viagem
+  $('app').innerHTML = `${quickOn ? quickCardHtml(todayLocal()) : ''}<div class="two"><button class="btn primary" data-act="new-expense" style="margin-top:0">+ Novo gasto</button><button class="btn" data-act="new-note" style="margin-top:0">📷 Nota fiscal</button></div>
     <button class="btn" data-act="tip-calc">🧮 Calcular gorjeta</button>
     <button class="btn" data-act="report">📄 Relatório por pessoa e gráfico</button>
     ${pendCard}
     ${chkSummaryHtml()}
     ${body || '<p class="muted center" style="margin-top:32px">Nenhum gasto lançado ainda.</p>'}`;
+  if (quickOn) mountQuickCard(todayLocal());
 }
 
 /* ---------- Saldo (entradas) ---------- */
